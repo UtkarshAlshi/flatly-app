@@ -3,6 +3,10 @@ node_modules/
 dist/
 .env*
 !.env.example
+credentials.json
+*.jks
+*.keystore
+*.p12
 android/
 ios/
 supabase/.temp/
