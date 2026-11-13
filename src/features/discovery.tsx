@@ -28,7 +28,13 @@ import {
 } from "../ui/kit";
 import { useAction, useLoad } from "../ui/remote";
 
-export function CandidatePhoto({ item }: { item: Candidate }) {
+export function CandidatePhoto({
+  item,
+  showCompatibility = true,
+}: {
+  item: Candidate;
+  showCompatibility?: boolean;
+}) {
   const source = item.image && (images[item.image] ?? { uri: item.image });
   return (
     <View
@@ -50,25 +56,27 @@ export function CandidatePhoto({ item }: { item: Candidate }) {
       ) : (
         <Icon name={item.listing ? "home" : "user"} size={40} />
       )}
-      <View
-        style={{
-          position: "absolute",
-          bottom: 12,
-          left: 12,
-          borderRadius: 18,
-          backgroundColor: c.lime,
-          paddingHorizontal: 12,
-          paddingVertical: 6,
-        }}
-      >
-        <Copy kind="label">
-          {item.fit.conflicts.length
-            ? "Needs a closer look"
-            : item.fit.score === null
-              ? "Limited profile"
-              : item.fit.score + "% compatibility"}
-        </Copy>
-      </View>
+      {showCompatibility && (
+        <View
+          style={{
+            position: "absolute",
+            bottom: 12,
+            left: 12,
+            borderRadius: 18,
+            backgroundColor: c.lime,
+            paddingHorizontal: 12,
+            paddingVertical: 6,
+          }}
+        >
+          <Copy kind="label">
+            {item.fit.conflicts.length
+              ? "Needs a closer look"
+              : item.fit.score === null
+                ? "Limited profile"
+                : item.fit.score + "% compatibility"}
+          </Copy>
+        </View>
+      )}
     </View>
   );
 }
