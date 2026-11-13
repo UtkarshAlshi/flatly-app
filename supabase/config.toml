@@ -1,0 +1,16 @@
+project_id = "flatly"
+
+[db.seed]
+enabled = false
+
+[auth.email]
+enable_signup = true
+enable_confirmations = true
+
+[auth.email.template.magic_link]
+subject = "Your Flatly sign-in code"
+content_path = "./supabase/templates/otp.html"
+
+[auth.email.template.confirmation]
+subject = "Your Flatly confirmation code"
+content_path = "./supabase/templates/otp.html"
