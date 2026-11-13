@@ -1,8 +1,8 @@
 import { Redirect, Tabs } from "expo-router";
-import { useWindowDimensions } from "react-native";
+import { Platform, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useSession } from "../../../src/data/session";
-import { Icon, c } from "../../../src/ui/kit";
+import { Icon, c, pageWidth } from "../../../src/ui/kit";
 export default function TabLayout() {
   const { profile } = useSession();
   const { fontScale } = useWindowDimensions();
@@ -14,9 +14,13 @@ export default function TabLayout() {
         headerShown: false,
         tabBarActiveTintColor: c.ink,
         tabBarInactiveTintColor: c.muted,
+        tabBarLabelPosition: Platform.OS === "web" ? "below-icon" : undefined,
         tabBarStyle: {
           backgroundColor: c.white,
           borderTopColor: c.line,
+          ...(Platform.OS === "web"
+            ? { width: "100%", maxWidth: pageWidth, alignSelf: "center" }
+            : {}),
           height: Math.max(56, 40 + Math.ceil(16 * fontScale)) + bottom,
         },
         tabBarLabelStyle: { fontFamily: "Jakarta", fontSize: 11 },

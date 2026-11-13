@@ -3,21 +3,9 @@ import { questions } from "./questions";
 
 const weights = { flexible: 1, important: 2, essential: 4 };
 
-export function compatibility(
-  viewer: Profile,
-  other: Profile,
-  listing: Listing,
-  blocked = false,
-): Fit {
+function housingConflicts(viewer: Profile, other: Profile, listing: Listing) {
   const seeker = viewer.role === "seeker" ? viewer : other;
   const conflicts: string[] = [];
-  if (blocked)
-    return {
-      score: null,
-      coverage: 0,
-      conflicts: ["Connection unavailable"],
-      details: [],
-    };
   if (
     viewer.role === other.role ||
     listing.status !== "active" ||
@@ -38,6 +26,16 @@ export function compatibility(
   if (!seeker.amenities.every((item) => listing.amenities.includes(item)))
     conflicts.push("Required amenities are missing");
 
+  return conflicts;
+}
+
+export function evaluateCompatibility(
+  viewer: Profile,
+  other: Profile,
+  listing: Listing,
+) {
+  const conflicts = housingConflicts(viewer, other, listing);
+  const housingExcluded = conflicts.length > 0;
   let earned = 0;
   let possible = 0;
   let covered = 0;
@@ -89,12 +87,31 @@ export function compatibility(
     }
   }
   return {
-    score:
-      covered >= 3 && conflicts.length === 0
-        ? Math.round((100 * earned) / possible)
-        : null,
-    coverage: covered,
-    conflicts: [...new Set(conflicts)],
-    details,
+    housingExcluded,
+    fit: {
+      score:
+        covered >= 3 && conflicts.length === 0
+          ? Math.round((100 * earned) / possible)
+          : null,
+      coverage: covered,
+      conflicts: [...new Set(conflicts)],
+      details,
+    },
   };
+}
+
+export function compatibility(
+  viewer: Profile,
+  other: Profile,
+  listing: Listing,
+  blocked = false,
+): Fit {
+  return blocked
+    ? {
+        score: null,
+        coverage: 0,
+        conflicts: ["Connection unavailable"],
+        details: [],
+      }
+    : evaluateCompatibility(viewer, other, listing).fit;
 }

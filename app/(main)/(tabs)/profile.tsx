@@ -2,14 +2,26 @@ import { useRouter } from "expo-router";
 import { View } from "react-native";
 import { isDemo } from "../../../src/data/live";
 import { useSession } from "../../../src/data/session";
-import { Button, Card, Copy, Header, Icon, Page, c } from "../../../src/ui/kit";
+import { money } from "../../../src/domain/model";
+import {
+  Button,
+  Card,
+  Chip,
+  Copy,
+  Header,
+  Page,
+  c,
+  styles,
+} from "../../../src/ui/kit";
 export default function Profile() {
   const { profile } = useSession();
   const router = useRouter();
   if (!profile) return null;
+  const initial =
+    Array.from(profile.name.trim())[0]?.toLocaleUpperCase() || "F";
   return (
     <Page tab>
-      <Header title="Your profile" subtitle="Make Flatly feel like home." />
+      <Header title="Your profile" />
       <Card style={{ backgroundColor: c.soft }}>
         <View
           style={{
@@ -21,7 +33,7 @@ export default function Profile() {
             justifyContent: "center",
           }}
         >
-          <Icon name="user" />
+          <Copy kind="sub">{initial}</Copy>
         </View>
         <Copy kind="sub">{profile.name}</Copy>
         <Copy>
@@ -30,7 +42,22 @@ export default function Profile() {
             : "Looking for a room"}{" "}
           · Pune{isDemo ? " · Demo" : ""}
         </Copy>
+        {!!profile.about && <Copy>{profile.about}</Copy>}
+        {profile.role === "seeker" && (
+          <View style={styles.wrap}>
+            {profile.localities.map((place) => (
+              <Chip key={place} label={place} />
+            ))}
+            <Chip label={"Up to " + money(profile.budget) + " / month"} />
+            <Chip
+              label={
+                profile.room === "private" ? "Private room" : "Shared room"
+              }
+            />
+          </View>
+        )}
       </Card>
+      <Copy kind="sub">Your search</Copy>
       <Button
         title="Housing profile"
         tone="outline"
