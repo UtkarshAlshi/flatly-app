@@ -1,8 +1,10 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback } from "react";
 import { View } from "react-native";
+import { isDemo } from "../../../src/data/live";
 import { api } from "../../../src/data/session";
 import { formatDay, money } from "../../../src/domain/model";
+import { compatibilitySummary } from "../../../src/features/compatibility-summary";
 import { CandidatePhoto } from "../../../src/features/discovery";
 import {
   Button,
@@ -10,6 +12,7 @@ import {
   Chip,
   Copy,
   Header,
+  Icon,
   Notice,
   Page,
   c,
@@ -39,6 +42,16 @@ export default function Candidate() {
       </Page>
     );
   const listing = item.listing;
+  const summary = compatibilitySummary(item.fit, isDemo);
+  const sections = [
+    { title: "What works well", details: summary.worksWell, discussion: false },
+    {
+      title: "Worth discussing",
+      details: summary.worthDiscussing,
+      discussion: true,
+    },
+  ];
+  const hasSharedDetails = item.fit.details.length > 0;
   return (
     <Page
       footer={
@@ -47,7 +60,7 @@ export default function Candidate() {
           <Button
             title="Interested"
             tone="lime"
-            disabled={!!item.fit.conflicts.length}
+            disabled={summary.blocked}
             busy={action.busy}
             onPress={() =>
               void action.run(async () => {
@@ -65,7 +78,7 @@ export default function Candidate() {
         subtitle={item.locality + " · Pune"}
       />
       <Card style={{ padding: 0, overflow: "hidden" }}>
-        <CandidatePhoto item={item} />
+        <CandidatePhoto item={item} showCompatibility={false} />
       </Card>
       <Card>
         <Copy kind="sub">
@@ -95,51 +108,72 @@ export default function Candidate() {
           </>
         )}
       </Card>
-      <Header
-        title="The vibe check"
-        subtitle="Compatibility reflects stated preferences. Make your own assessment before sharing details or committing."
-      />
-      {!!item.fit.conflicts.length && (
-        <Notice
-          error
-          title="Dealbreakers"
-          body={item.fit.conflicts.join("\n")}
-        />
-      )}
-      {item.fit.score === null && !item.fit.conflicts.length && (
-        <Notice body="There aren’t enough shared questionnaire answers for a reliable score." />
-      )}
-      {[true, false].map((aligned) => {
-        const details = item.fit.details.filter(
-          (x) => (x.score === 100) === aligned,
-        );
-        return (
-          details.length > 0 && (
-            <View key={String(aligned)} style={{ gap: 10 }}>
-              <Copy kind="sub">
-                {aligned ? "What works well" : "Worth discussing"}
+      <View style={{ gap: 12 }}>
+        <Header title="The vibe check" />
+        <Card style={{ backgroundColor: c.soft }}>
+          <View style={[styles.wrap, { gap: 8 }]}>
+            <Icon name={summary.blocked ? "info" : "bar-chart-2"} />
+            <Copy kind="label">Overall compatibility</Copy>
+          </View>
+          <Copy kind="sub">{summary.estimate}</Copy>
+          <Copy>
+            {summary.blocked
+              ? "This result doesn’t meet the requirements for a match."
+              : summary.hasEstimate
+                ? "Flatly uses questionnaire answers to calculate the estimate. Only answers you both chose to share can appear below."
+                : "Flatly needs more questionnaire answers from both people to calculate an estimate."}
+          </Copy>
+        </Card>
+      </View>
+      {hasSharedDetails ? (
+        sections.map(({ title, details, discussion }) =>
+          details.length > 0 ? (
+            <View key={title} style={{ gap: 10 }}>
+              <Copy kind="sub" accessibilityRole="header">
+                {title}
               </Copy>
-              {details.map((d) => (
-                <Card key={d.label}>
-                  <View style={styles.row}>
-                    <Copy kind="label" style={{ flex: 1 }}>
-                      {d.label}
-                    </Copy>
-                    <Chip label={d.category} />
+              {details.map((detail) => (
+                <Card key={detail.label}>
+                  <View style={styles.wrap}>
+                    <Copy kind="label">{detail.label}</Copy>
+                    <Chip label={detail.category} />
                   </View>
-                  <Copy kind="small">You · {d.mine}</Copy>
+                  <Copy kind="small">You · {detail.mine}</Copy>
                   <Copy kind="small">
-                    {item.name} · {d.theirs}
+                    {item.name} · {detail.theirs}
                   </Copy>
-                  {!aligned && (
-                    <Copy style={{ color: c.ink }}>{d.question}</Copy>
-                  )}
+                  {discussion && <Copy>{detail.question}</Copy>}
                 </Card>
               ))}
             </View>
-          )
-        );
-      })}
+          ) : null,
+        )
+      ) : (
+        <Card>
+          <View
+            style={{
+              width: 40,
+              height: 40,
+              borderRadius: 12,
+              backgroundColor: c.soft,
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <Icon name="message-circle" />
+          </View>
+          <Copy kind="sub">No shared lifestyle details yet</Copy>
+          <Copy>
+            A topic appears here when you both choose to share your answer. You
+            can review your own sharing choices in Living preferences.
+          </Copy>
+          <Button
+            title="Review my sharing choices"
+            tone="outline"
+            onPress={() => router.push("/preferences")}
+          />
+        </Card>
+      )}
       <Button
         title="Report or block"
         tone="plain"

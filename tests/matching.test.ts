@@ -9,6 +9,7 @@ import {
 } from "../src/domain/model";
 import { essentials } from "../src/domain/questions";
 import { compatibility } from "../src/domain/matching";
+import { compatibilitySummary } from "../src/features/compatibility-summary";
 
 function setup() {
   const answers = (): Answers =>
@@ -87,4 +88,70 @@ test("blocked pairs disclose no breakdown", () => {
     conflicts: ["Connection unavailable"],
     details: [],
   });
+});
+
+test("private answers can produce an estimate without any shared details", () => {
+  const { seeker, host, listing } = setup();
+  for (const answer of Object.values(seeker.answers)) answer.share = false;
+  host.answers.guests.habit = "Often";
+  const fit = compatibility(seeker, host, listing);
+  assert.ok(fit.score !== null && fit.score < 100);
+  assert.deepEqual(fit.details, []);
+  const demo = compatibilitySummary(fit, true);
+  const live = compatibilitySummary(fit, false);
+  assert.equal(demo.estimate, `${fit.score}% compatibility estimate`);
+  assert.equal(live.estimate, "Compatibility estimate available");
+  assert.deepEqual(live.worksWell, []);
+  assert.deepEqual(live.worthDiscussing, []);
+});
+
+test("partial sharing shows only mutually shared alignments and differences", () => {
+  const { seeker, host, listing } = setup();
+  for (const question of essentials) {
+    seeker.answers[question.id].share = [
+      "tidiness",
+      "guests",
+      "smoke",
+    ].includes(question.id);
+    host.answers[question.id].share = question.id !== "smoke";
+  }
+  host.answers.guests.habit = "Often";
+  const summary = compatibilitySummary(
+    compatibility(seeker, host, listing),
+    false,
+  );
+  assert.deepEqual(
+    summary.worksWell.map((detail) => detail.label),
+    ["Shared-space tidiness"],
+  );
+  assert.deepEqual(
+    summary.worthDiscussing.map((detail) => detail.label),
+    ["Overnight guests"],
+  );
+  assert.doesNotMatch(JSON.stringify(summary), /smok/i);
+});
+
+test("complete sharing makes all answered topics available for explanation", () => {
+  const { seeker, host, listing } = setup();
+  const fit = compatibility(seeker, host, listing);
+  const summary = compatibilitySummary(fit, true);
+  assert.equal(summary.worksWell.length, essentials.length);
+  assert.deepEqual(summary.worthDiscussing, []);
+  assert.equal(summary.estimate, "100% compatibility estimate");
+});
+
+test("a private dealbreaker produces generic copy and preserves eligible shared details", () => {
+  const { seeker, host, listing } = setup();
+  host.answers.smoke.habit = "Allowed";
+  host.answers.smoke.share = false;
+  seeker.answers.smoke.importance = "essential";
+  const summary = compatibilitySummary(
+    compatibility(seeker, host, listing),
+    false,
+  );
+  assert.equal(summary.estimate, "Requirements don’t line up");
+  assert.equal(summary.hasEstimate, false);
+  assert.equal(summary.blocked, true);
+  assert.equal(summary.worksWell.length, essentials.length - 1);
+  assert.doesNotMatch(JSON.stringify(summary), /smok|allowed|non-negotiable/i);
 });
