@@ -1,0 +1,97 @@
+import { Redirect, useRouter } from "expo-router";
+import { Image, View } from "react-native";
+import { isDemo } from "../src/data/live";
+import { useSession } from "../src/data/session";
+import { images } from "../src/data/visuals";
+import { Button, Copy, Icon, Notice, Page, c, styles } from "../src/ui/kit";
+export default function Welcome() {
+  const router = useRouter();
+  const { profile, loading, error, reload } = useSession();
+  if (profile)
+    return <Redirect href={profile.complete ? "/discover" : "/onboarding"} />;
+  return (
+    <Page>
+      <View style={[styles.row, { paddingTop: 5 }]}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <View
+            style={{ backgroundColor: c.lime, padding: 9, borderRadius: 12 }}
+          >
+            <Icon name="home" size={20} />
+          </View>
+          <Copy kind="sub" style={{ fontSize: 25, letterSpacing: -1.1 }}>
+            flatly.
+          </Copy>
+        </View>
+        <Copy kind="small">Pune, India</Copy>
+      </View>
+      <View
+        style={{
+          borderRadius: 24,
+          overflow: "hidden",
+          height: 244,
+          backgroundColor: c.soft,
+        }}
+      >
+        <Image
+          source={images.welcome}
+          resizeMode="cover"
+          accessibilityLabel="Three flatmates laughing together at home"
+          style={{ width: "100%", height: "100%" }}
+        />
+        <View
+          style={{
+            position: "absolute",
+            bottom: 12,
+            left: 12,
+            borderRadius: 20,
+            paddingHorizontal: 10,
+            paddingVertical: 6,
+            backgroundColor: c.lime,
+          }}
+        >
+          <Copy kind="small" style={{ color: c.ink }}>
+            Good flats. Better flatmates.
+          </Copy>
+        </View>
+      </View>
+      <View style={{ gap: 12 }}>
+        <Copy kind="hero" accessibilityRole="header">
+          Your next flatmate should pass the{" "}
+          <Copy kind="hero" style={{ color: "#476244" }}>
+            vibe check.
+          </Copy>
+        </Copy>
+        <Copy>
+          Find someone you can actually live with. Match on budget, lifestyle
+          and the little things that make a place feel like home.
+        </Copy>
+      </View>
+      {error && (
+        <>
+          <Notice error body={error} />
+          <Button title="Retry" onPress={() => void reload()} />
+        </>
+      )}
+      <View style={{ gap: 4 }}>
+        <Button
+          title="Find my flatmate"
+          tone="lime"
+          icon="arrow-right"
+          disabled={loading}
+          onPress={() => router.push("/auth?intent=join")}
+        />
+        <Button
+          title="I already have an account"
+          tone="plain"
+          disabled={loading}
+          onPress={() => router.push("/auth?intent=login")}
+        />
+      </View>
+      {isDemo && (
+        <Copy kind="small" style={{ textAlign: "center" }}>
+          Demo · fictional people and listings · 18+
+        </Copy>
+      )}
+    </Page>
+  );
+}

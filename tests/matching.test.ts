@@ -1,0 +1,90 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  day,
+  newListing,
+  newProfile,
+  type Answers,
+  type Answer,
+} from "../src/domain/model";
+import { essentials } from "../src/domain/questions";
+import { compatibility } from "../src/domain/matching";
+
+function setup() {
+  const answers = (): Answers =>
+    Object.fromEntries(
+      essentials.map((q) => [
+        q.id,
+        {
+          habit: q.choices[0],
+          wants: q.choices[0],
+          importance: "flexible",
+          share: true,
+        } satisfies Answer,
+      ]),
+    );
+  const seeker = {
+    ...newProfile("a"),
+    localities: ["Baner"],
+    answers: answers(),
+  };
+  const host = {
+    ...newProfile("b"),
+    role: "host" as const,
+    answers: answers(),
+  };
+  const listing = { ...newListing("b"), status: "active" as const };
+  return { seeker, host, listing };
+}
+test("perfect alignment is symmetric", () => {
+  const { seeker, host, listing } = setup();
+  assert.equal(compatibility(seeker, host, listing).score, 100);
+  assert.equal(compatibility(host, seeker, listing).score, 100);
+});
+test("one-sided guest disagreement carries more weight when important", () => {
+  const { seeker, host, listing } = setup();
+  host.answers.guests.habit = "Often";
+  const flexible = compatibility(seeker, host, listing).score!;
+  seeker.answers.guests.importance = "important";
+  assert.ok(compatibility(seeker, host, listing).score! < flexible);
+});
+test("mutual disagreement receives a lower score", () => {
+  const { seeker, host, listing } = setup();
+  host.answers.guests.habit = "Often";
+  const oneSide = compatibility(seeker, host, listing).score!;
+  host.answers.guests.wants = "Often";
+  assert.ok(compatibility(seeker, host, listing).score! < oneSide);
+});
+test("a private smoking dealbreaker suppresses the score and answer", () => {
+  const { seeker, host, listing } = setup();
+  host.answers.smoke.habit = "Allowed";
+  seeker.answers.smoke.importance = "essential";
+  seeker.answers.smoke.share = false;
+  const fit = compatibility(seeker, host, listing);
+  assert.equal(fit.score, null);
+  assert.deepEqual(fit.conflicts, ["A private non-negotiable differs"]);
+  assert.ok(!fit.details.some((detail) => detail.label.includes("Smoking")));
+});
+test("sparse answers yield no score", () => {
+  const { seeker, host, listing } = setup();
+  host.answers = {};
+  assert.equal(compatibility(seeker, host, listing).score, null);
+});
+test("budget and availability are independently enforced", () => {
+  const { seeker, host, listing } = setup();
+  listing.rent = 99999;
+  listing.available = day(60);
+  assert.deepEqual(compatibility(seeker, host, listing).conflicts, [
+    "Rent is over budget",
+    "Move-in dates don’t overlap",
+  ]);
+});
+test("blocked pairs disclose no breakdown", () => {
+  const { seeker, host, listing } = setup();
+  assert.deepEqual(compatibility(seeker, host, listing, true), {
+    score: null,
+    coverage: 0,
+    conflicts: ["Connection unavailable"],
+    details: [],
+  });
+});

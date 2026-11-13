@@ -1,0 +1,389 @@
+import type { ReactNode } from "react";
+import {
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  type TextInputProps,
+  type TextProps,
+  type ColorValue,
+  type ScrollViewProps,
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { Feather } from "@expo/vector-icons";
+import { useRouter } from "expo-router";
+export const c = {
+  canvas: "#F6F2E9",
+  ink: "#202724",
+  lime: "#C9F27C",
+  sage: "#6D9865",
+  coral: "#E3A887",
+  white: "#FFFFFF",
+  soft: "#E9EEDB",
+  muted: "#545F55",
+  line: "#DCD8CD",
+  danger: "#9B3027",
+};
+export function Copy({
+  kind = "body",
+  style,
+  ...props
+}: TextProps & {
+  kind?: "hero" | "title" | "sub" | "body" | "small" | "label";
+}) {
+  return <Text {...props} style={[styles.copy, styles[kind], style]} />;
+}
+export function Icon({
+  name,
+  size = 20,
+  color = c.ink,
+}: {
+  name: React.ComponentProps<typeof Feather>["name"];
+  size?: number;
+  color?: ColorValue;
+}) {
+  return <Feather name={name} size={size} color={color} />;
+}
+export function Button({
+  title,
+  onPress,
+  tone = "dark",
+  icon,
+  disabled,
+  busy,
+}: {
+  title: string;
+  onPress: () => void;
+  tone?: "dark" | "lime" | "outline" | "plain" | "danger";
+  icon?: React.ComponentProps<typeof Icon>["name"];
+  disabled?: boolean;
+  busy?: boolean;
+}) {
+  const foreground = tone === "dark" || tone === "danger" ? c.white : c.ink;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ disabled: disabled || busy, busy }}
+      disabled={disabled || busy}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.button,
+        styles[tone],
+        (pressed || disabled || busy) && { opacity: 0.65 },
+      ]}
+    >
+      {busy ? (
+        <ActivityIndicator color={foreground} />
+      ) : (
+        icon && <Icon name={icon} color={foreground} />
+      )}
+      <Copy kind="label" style={{ color: foreground, textAlign: "center" }}>
+        {title}
+      </Copy>
+    </Pressable>
+  );
+}
+export function IconButton({
+  label,
+  name,
+  onPress,
+}: {
+  label: string;
+  name: React.ComponentProps<typeof Icon>["name"];
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={({ pressed }) => [styles.iconButton, pressed && { opacity: 0.65 }]}
+    >
+      <Icon name={name} />
+    </Pressable>
+  );
+}
+export function Chip({
+  label,
+  selected,
+  onPress,
+}: {
+  label: string;
+  selected?: boolean;
+  onPress?: () => void;
+}) {
+  const contents = (
+    <Copy kind="small" style={{ color: c.ink }}>
+      {label}
+    </Copy>
+  );
+  const style = [
+    styles.chip,
+    selected && { backgroundColor: c.lime, borderColor: c.ink },
+  ];
+  return onPress ? (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ selected }}
+      onPress={onPress}
+      style={style}
+    >
+      {contents}
+    </Pressable>
+  ) : (
+    <View style={[...style, { minHeight: 32 }]}>{contents}</View>
+  );
+}
+export function Choices({
+  values,
+  current,
+  onSelect,
+}: {
+  values: readonly string[];
+  current: string | string[];
+  onSelect: (value: string) => void;
+}) {
+  return (
+    <View style={styles.wrap}>
+      {values.map((value) => (
+        <Chip
+          key={value}
+          label={value}
+          selected={
+            Array.isArray(current) ? current.includes(value) : current === value
+          }
+          onPress={() => onSelect(value)}
+        />
+      ))}
+    </View>
+  );
+}
+export function Field({ label, ...props }: TextInputProps & { label: string }) {
+  return (
+    <View style={{ gap: 7 }}>
+      <Copy kind="label">{label}</Copy>
+      <TextInput
+        accessibilityLabel={label}
+        placeholderTextColor={c.muted}
+        {...props}
+        style={[
+          styles.input,
+          props.multiline && { minHeight: 100, textAlignVertical: "top" },
+          props.style,
+        ]}
+      />
+    </View>
+  );
+}
+export function Page({
+  children,
+  tab = false,
+  refresh,
+  footer,
+}: {
+  children: ReactNode;
+  tab?: boolean;
+  refresh?: ScrollViewProps["refreshControl"];
+  footer?: ReactNode;
+}) {
+  return (
+    <SafeAreaView
+      edges={
+        tab ? ["top", "left", "right"] : ["top", "left", "right", "bottom"]
+      }
+      style={styles.safe}
+    >
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+      >
+        <ScrollView
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={styles.scroll}
+          refreshControl={refresh}
+        >
+          {children}
+        </ScrollView>
+        {footer && <View style={styles.footer}>{footer}</View>}
+      </KeyboardAvoidingView>
+    </SafeAreaView>
+  );
+}
+export function Header({
+  title,
+  subtitle,
+  back = false,
+  right,
+}: {
+  title: string;
+  subtitle?: string;
+  back?: boolean;
+  right?: ReactNode;
+}) {
+  const router = useRouter();
+  return (
+    <View style={{ gap: 12 }}>
+      {back && (
+        <View style={styles.row}>
+          <IconButton
+            label="Go back"
+            name="arrow-left"
+            onPress={() =>
+              router.canGoBack() ? router.back() : router.replace("/")
+            }
+          />
+          {right}
+        </View>
+      )}
+      <View style={styles.row}>
+        <Copy accessibilityRole="header" kind="title" style={{ flex: 1 }}>
+          {title}
+        </Copy>
+        {!back && right}
+      </View>
+      {subtitle && <Copy>{subtitle}</Copy>}
+    </View>
+  );
+}
+export function Card({
+  children,
+  style,
+}: {
+  children: ReactNode;
+  style?: React.ComponentProps<typeof View>["style"];
+}) {
+  return <View style={[styles.card, style]}>{children}</View>;
+}
+export function Notice({
+  title,
+  body,
+  error = false,
+}: {
+  title?: string;
+  body: string;
+  error?: boolean;
+}) {
+  return (
+    <View
+      accessibilityLiveRegion="polite"
+      style={[styles.notice, error && { backgroundColor: "#F9E0D8" }]}
+    >
+      {title && <Copy kind="label">{title}</Copy>}
+      <Copy style={error ? { color: c.danger } : undefined}>{body}</Copy>
+    </View>
+  );
+}
+export const styles = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: c.canvas },
+  scroll: {
+    padding: 20,
+    paddingBottom: 32,
+    gap: 20,
+    width: "100%",
+    maxWidth: 540,
+    alignSelf: "center",
+    flexGrow: 1,
+  },
+  footer: {
+    width: "100%",
+    maxWidth: 540,
+    alignSelf: "center",
+    paddingHorizontal: 20,
+    paddingBottom: 12,
+    gap: 8,
+    backgroundColor: c.canvas,
+  },
+  copy: { color: c.ink, fontFamily: "Inter", fontSize: 15, lineHeight: 23 },
+  hero: {
+    fontFamily: "JakartaExtra",
+    fontSize: 46,
+    lineHeight: 50,
+    letterSpacing: -2.8,
+  },
+  title: {
+    fontFamily: "JakartaExtra",
+    fontSize: 34,
+    lineHeight: 39,
+    letterSpacing: -1.6,
+  },
+  sub: {
+    fontFamily: "Jakarta",
+    fontSize: 21,
+    lineHeight: 28,
+    letterSpacing: -0.5,
+  },
+  body: { color: c.muted },
+  small: { fontSize: 13, lineHeight: 19, color: c.muted },
+  label: { fontFamily: "Jakarta", fontSize: 15, lineHeight: 21 },
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+  },
+  wrap: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+    alignItems: "center",
+  },
+  button: {
+    minHeight: 52,
+    borderRadius: 16,
+    paddingVertical: 11,
+    paddingHorizontal: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+  },
+  dark: { backgroundColor: c.ink },
+  lime: { backgroundColor: c.lime },
+  outline: { borderWidth: 1, borderColor: c.line, backgroundColor: c.white },
+  plain: { backgroundColor: "transparent" },
+  danger: { backgroundColor: c.danger },
+  iconButton: {
+    height: 48,
+    width: 48,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 24,
+    backgroundColor: c.white,
+    borderWidth: 1,
+    borderColor: c.line,
+  },
+  chip: {
+    minHeight: 44,
+    paddingHorizontal: 11,
+    justifyContent: "center",
+    borderRadius: 18,
+    backgroundColor: c.white,
+    borderWidth: 1,
+    borderColor: c.line,
+  },
+  input: {
+    minHeight: 50,
+    borderWidth: 1,
+    borderColor: c.line,
+    backgroundColor: c.white,
+    borderRadius: 14,
+    padding: 12,
+    fontFamily: "Inter",
+    fontSize: 16,
+    color: c.ink,
+  },
+  card: {
+    backgroundColor: c.white,
+    borderColor: c.line,
+    borderWidth: 1,
+    borderRadius: 24,
+    padding: 16,
+    gap: 12,
+  },
+  notice: { backgroundColor: c.soft, borderRadius: 16, padding: 14, gap: 4 },
+});

@@ -1,0 +1,20 @@
+{
+  "build": {
+    "preview": {
+      "distribution": "internal",
+      "android": { "buildType": "apk" },
+      "env": { "EXPO_PUBLIC_FLATLY_MODE": "demo" }
+    },
+    "beta": {
+      "distribution": "internal",
+      "android": { "buildType": "apk" },
+      "environment": "preview",
+      "env": { "EXPO_PUBLIC_FLATLY_MODE": "live" }
+    },
+    "production": {
+      "android": { "buildType": "app-bundle" },
+      "environment": "production",
+      "env": { "EXPO_PUBLIC_FLATLY_MODE": "live" }
+    }
+  }
+}

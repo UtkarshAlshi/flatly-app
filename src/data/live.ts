@@ -1,0 +1,197 @@
+import "react-native-url-polyfill/auto";
+import { createClient, processLock, type Session } from "@supabase/supabase-js";
+import * as SecureStore from "expo-secure-store";
+import { AppState, Platform } from "react-native";
+import {
+  newProfile,
+  type Candidate,
+  type Interest,
+  type Listing,
+  type Message,
+  type Profile,
+} from "../domain/model";
+
+const url = process.env.EXPO_PUBLIC_SUPABASE_URL;
+const key = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+export const mode = process.env.EXPO_PUBLIC_FLATLY_MODE;
+export const isDemo = mode === "demo";
+const storage =
+  Platform.OS === "web"
+    ? {
+        getItem: (k: string) =>
+          typeof window === "undefined"
+            ? null
+            : window.sessionStorage.getItem(k),
+        setItem: (k: string, v: string) => window.sessionStorage.setItem(k, v),
+        removeItem: (k: string) => window.sessionStorage.removeItem(k),
+      }
+    : {
+        async getItem(k: string) {
+          const count = Number(await SecureStore.getItemAsync(k + ".parts"));
+          if (!count) return null;
+          const parts = await Promise.all(
+            Array.from({ length: count }, (_, i) =>
+              SecureStore.getItemAsync(k + "." + i),
+            ),
+          );
+          return parts.every((part) => part !== null) ? parts.join("") : null;
+        },
+        async setItem(k: string, value: string) {
+          const parts = value.match(/[\s\S]{1,450}/g) ?? [];
+          const old = Number(await SecureStore.getItemAsync(k + ".parts"));
+          for (const [i, part] of parts.entries())
+            await SecureStore.setItemAsync(k + "." + i, part);
+          await SecureStore.setItemAsync(k + ".parts", String(parts.length));
+          for (let i = parts.length; i < old; i++)
+            await SecureStore.deleteItemAsync(k + "." + i);
+        },
+        async removeItem(k: string) {
+          const count = Number(await SecureStore.getItemAsync(k + ".parts"));
+          await SecureStore.deleteItemAsync(k + ".parts");
+          for (let i = 0; i < count; i++)
+            await SecureStore.deleteItemAsync(k + "." + i);
+        },
+      };
+export const supabase =
+  mode === "live" && url && key
+    ? createClient(url, key, {
+        auth: {
+          storage,
+          lock: processLock,
+          detectSessionInUrl: false,
+          persistSession: true,
+          autoRefreshToken: true,
+        },
+      })
+    : null;
+if (supabase && Platform.OS !== "web") {
+  const auth = supabase.auth;
+  AppState.addEventListener("change", (state) => {
+    if (state === "active") void auth.startAutoRefresh();
+    else void auth.stopAutoRefresh();
+  });
+}
+export function client() {
+  if (!supabase)
+    throw Error("Set Flatly mode and Supabase credentials in the environment.");
+  return supabase;
+}
+async function rpc<T>(
+  name: string,
+  args: Record<string, unknown> = {},
+): Promise<T> {
+  const { data, error } = await client().rpc(name, args);
+  if (error) throw Error(error.message);
+  return data as T;
+}
+export async function getSession(): Promise<Session | null> {
+  const { data, error } = await client().auth.getSession();
+  if (error) throw Error(error.message);
+  return data.session;
+}
+async function signPhoto(path: string) {
+  const { data } = await client()
+    .storage.from("room-photos")
+    .createSignedUrl(path, 120);
+  return data?.signedUrl;
+}
+async function withPhoto(item: Candidate): Promise<Candidate> {
+  return {
+    ...item,
+    image: item.image ? await signPhoto(item.image) : undefined,
+  };
+}
+export async function photo(uri: string, mime: string) {
+  const ext = (
+    { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" } as Record<
+      string,
+      string
+    >
+  )[mime];
+  if (!ext) throw Error("Choose a JPEG, PNG or WebP photo.");
+  const uid = (await getSession())?.user.id;
+  if (!uid) throw Error("Sign in to upload photos.");
+  const blob = await (await fetch(uri)).arrayBuffer();
+  if (blob.byteLength > 5_000_000)
+    throw Error("Choose a photo smaller than 5 MB.");
+  const path =
+    uid +
+    "/" +
+    Date.now() +
+    "-" +
+    Math.random().toString(36).slice(2) +
+    "." +
+    ext;
+  const { error } = await client()
+    .storage.from("room-photos")
+    .upload(path, blob, { contentType: mime, upsert: false });
+  if (error) throw Error(error.message);
+  return path;
+}
+export const live = {
+  async profile() {
+    const session = await getSession();
+    return (
+      (await rpc<Profile | null>("my_profile")) ?? newProfile(session?.user.id)
+    );
+  },
+  async saveProfile(profile: Profile) {
+    await rpc("save_profile", { value: profile });
+  },
+  listing: () => rpc<Listing | null>("my_listing"),
+  async saveListing(listing: Listing) {
+    await rpc("save_listing", { value: listing });
+  },
+  async candidates(
+    view: "discover" | "saved",
+    offset = 0,
+    places: string[] = [],
+    room?: string,
+  ) {
+    return Promise.all(
+      (
+        await rpc<Candidate[]>("browse", {
+          mode: view,
+          start_at: offset,
+          places,
+          room_type: room ?? null,
+        })
+      ).map(withPhoto),
+    );
+  },
+  async candidate(id: string) {
+    const item = await rpc<Candidate | null>("candidate", { ref: id });
+    return item ? withPhoto(item) : null;
+  },
+  async act(id: string, action: "save" | "pass" | "interest" | "unsave") {
+    await rpc("act_on_candidate", { ref: id, action });
+  },
+  interests: () => rpc<Interest[]>("list_interests"),
+  async decide(id: string, accept: boolean) {
+    await rpc("decide_interest", { ref: id, approve: accept });
+  },
+  messages: (id: string, before?: string) =>
+    rpc<Message[]>("read_messages", { ref: id, before_cursor: before ?? null }),
+  async send(id: string, body: string) {
+    await rpc("send_message", { ref: id, content: body });
+  },
+  async block(person: string) {
+    await rpc("block_person", { person });
+  },
+  async report(
+    person: string,
+    listing: string | null,
+    reason: string,
+    notes: string,
+  ) {
+    await rpc("submit_report", { person, listing, reason, notes });
+  },
+  async signOut() {
+    const { error } = await client().auth.signOut();
+    if (error) throw Error(error.message);
+  },
+  async deleteAccount() {
+    await rpc("request_deletion");
+    await this.signOut();
+  },
+};

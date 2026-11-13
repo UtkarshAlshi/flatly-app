@@ -1,0 +1,46 @@
+import { Redirect, Tabs } from "expo-router";
+import { useSession } from "../../../src/data/session";
+import { Icon, c } from "../../../src/ui/kit";
+export default function TabLayout() {
+  const { profile } = useSession();
+  if (!profile?.complete) return <Redirect href="/onboarding" />;
+  return (
+    <Tabs
+      screenOptions={{
+        headerShown: false,
+        tabBarActiveTintColor: c.ink,
+        tabBarInactiveTintColor: c.muted,
+        tabBarStyle: {
+          backgroundColor: c.white,
+          borderTopColor: c.line,
+          paddingTop: 6,
+        },
+        tabBarLabelStyle: { fontFamily: "Jakarta", fontSize: 11 },
+      }}
+    >
+      <Tabs.Screen
+        name="discover"
+        options={{
+          title: "Discover",
+          tabBarIcon: ({ color }) => <Icon name="compass" color={color} />,
+        }}
+      />
+      <Tabs.Screen
+        name="matches"
+        options={{
+          title: "Matches",
+          tabBarIcon: ({ color }) => (
+            <Icon name="message-circle" color={color} />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="profile"
+        options={{
+          title: "Profile",
+          tabBarIcon: ({ color }) => <Icon name="user" color={color} />,
+        }}
+      />
+    </Tabs>
+  );
+}
