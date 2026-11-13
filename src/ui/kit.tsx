@@ -212,6 +212,7 @@ export function Page({
         behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
         <ScrollView
+          style={styles.pageBody}
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={styles.scroll}
           refreshControl={refresh}
@@ -287,20 +288,23 @@ export function Notice({
     </View>
   );
 }
+export const pageWidth = 540;
 export const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: c.canvas },
+  pageBody: { flex: 1, minHeight: 0 },
   scroll: {
     padding: 20,
     paddingBottom: 32,
     gap: 20,
     width: "100%",
-    maxWidth: 540,
+    maxWidth: pageWidth,
     alignSelf: "center",
     flexGrow: 1,
   },
   footer: {
+    flexShrink: 0,
     width: "100%",
-    maxWidth: 540,
+    maxWidth: pageWidth,
     alignSelf: "center",
     paddingHorizontal: 20,
     paddingBottom: 12,

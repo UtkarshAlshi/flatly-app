@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createDemo } from "../src/data/demo";
-import { newListing, type Answers } from "../src/domain/model";
+import { day, newListing, type Answers } from "../src/domain/model";
 import { essentials } from "../src/domain/questions";
 
 function fixture() {
@@ -98,4 +98,120 @@ test("host can publish, accept a request, edit and pause their room", async () =
   });
   assert.equal((await demo.listing())?.title, "Updated room");
   assert.deepEqual(await demo.candidates("discover"), []);
+});
+
+test("an ordinary seeker profile finds both fictional rooms after reload", async () => {
+  const { demo, storage, answers } = fixture();
+  await demo.signIn();
+  await demo.saveProfile({
+    ...(await demo.profile()),
+    adult: true,
+    complete: true,
+    name: "Room seeker",
+    localities: ["Baner", "Aundh"],
+    answers,
+  });
+  const result = await createDemo(storage).search("discover");
+  assert.deepEqual(result.items.map((room) => room.locality).sort(), [
+    "Aundh",
+    "Baner",
+  ]);
+  assert.deepEqual(result.exclusions, {
+    housing: 0,
+    filters: 0,
+    lifestyle: 0,
+    passed: 0,
+    contacted: 0,
+  });
+});
+
+test("demo search distinguishes housing requirements, active filters and private dealbreakers", async () => {
+  const { demo, answers } = fixture();
+  const profile = {
+    ...(await demo.profile()),
+    adult: true,
+    complete: true,
+    name: "Room seeker",
+    localities: ["Baner", "Aundh"],
+    answers,
+  };
+  for (const patch of [
+    { localities: ["Kharadi"] },
+    { budget: 14000 },
+    { moveUntil: day(4) },
+    { room: "shared" as const },
+  ]) {
+    await demo.saveProfile({ ...profile, ...patch });
+    const result = await demo.search("discover");
+    assert.equal(result.items.length, 0);
+    assert.equal(result.exclusions.housing, 2);
+    assert.equal(result.exclusions.lifestyle, 0);
+  }
+  await demo.saveProfile(profile);
+  const filtered = await demo.search("discover", 0, ["Wakad"]);
+  assert.deepEqual(filtered.items, []);
+  assert.equal(filtered.exclusions.filters, 2);
+  await demo.saveProfile({
+    ...profile,
+    answers: {
+      ...answers,
+      guests: {
+        ...answers.guests,
+        wants: "Often",
+        importance: "essential",
+        share: false,
+      },
+    },
+  });
+  const conflict = await demo.search("discover");
+  assert.deepEqual(conflict.items, []);
+  assert.equal(conflict.exclusions.lifestyle, 2);
+  assert.equal(conflict.exclusions.housing, 0);
+  assert.doesNotMatch(JSON.stringify(conflict), /Often|guests|non-negotiable/i);
+  await assert.rejects(demo.act("baner-room", "interest"), /dealbreakers/);
+});
+
+test("restoring passes preserves matches, messages, saved rooms and blocks", async () => {
+  const { demo, storage, answers } = fixture();
+  const profile = {
+    ...(await demo.profile()),
+    adult: true,
+    complete: true,
+    name: "Room seeker",
+    localities: ["Baner", "Aundh"],
+    answers,
+  };
+  await demo.signIn();
+  await demo.saveProfile(profile);
+  await demo.act("baner-room", "pass");
+  await demo.act("aundh-room", "save");
+  const passed = await createDemo(storage).search("discover", 0, ["Baner"]);
+  assert.deepEqual(passed.items, []);
+  assert.equal(passed.exclusions.passed, 1);
+  await demo.restorePassed();
+  assert.equal((await demo.search("discover")).items.length, 2);
+  assert.equal((await demo.candidates("saved"))[0].id, "aundh-room");
+  await demo.act("baner-room", "interest");
+  await demo.send("baner-room", "Let’s talk about chores.");
+  await demo.act("aundh-room", "pass");
+  await demo.block("kabir");
+  await demo.restorePassed();
+  const after = await demo.search("discover");
+  assert.deepEqual(after.items, []);
+  assert.equal(after.exclusions.contacted, 1);
+  assert.equal(
+    (await demo.messages("baner-room")).at(-1)?.body,
+    "Let’s talk about chores.",
+  );
+  assert.deepEqual(await demo.profile(), profile);
+});
+
+test("unavailable demo inventory is distinct from exclusions", async () => {
+  const { demo } = fixture();
+  await demo.block("tara");
+  await demo.block("kabir");
+  const result = await demo.search("discover");
+  assert.equal(result.available, 0);
+  assert.deepEqual(result.items, []);
+  assert.ok(Object.values(result.exclusions).every((count) => count === 0));
 });

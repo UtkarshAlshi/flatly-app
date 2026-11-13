@@ -7,6 +7,7 @@ import {
   RefreshControl,
   View,
 } from "react-native";
+import { demo } from "../data/demo";
 import { isDemo } from "../data/live";
 import { api, useSession } from "../data/session";
 import { images } from "../data/visuals";
@@ -80,24 +81,33 @@ export function Discovery({ saved = false }: { saved?: boolean }) {
   const [offset, setOffset] = useState(0);
   const action = useAction();
   const load = useLoad(
-    useCallback(
-      () =>
-        api.candidates(
-          saved ? "saved" : "discover",
-          offset,
-          places,
-          room === "Any" ? undefined : room.toLowerCase(),
-        ),
-      [saved, offset, places, room],
-    ),
+    useCallback(async () => {
+      const view = saved ? "saved" : "discover";
+      const roomType = room === "Any" ? undefined : room.toLowerCase();
+      return isDemo
+        ? demo.search(view, offset, places, roomType)
+        : {
+            items: await api.candidates(view, offset, places, roomType),
+            exclusions: undefined,
+            available: undefined,
+          };
+    }, [saved, offset, places, room]),
   );
   const host = profile?.role === "host";
-  const visible = load.value ?? [];
+  const visible = load.value?.items ?? [];
+  const exclusions = load.value?.exclusions;
+  const [feedback, setFeedback] = useState("");
+  const clearFilters = () => {
+    select([]);
+    setRoom("Any");
+    setOffset(0);
+  };
   const act = (item: Candidate, op: "save" | "pass" | "interest" | "unsave") =>
     action.run(async () => {
       await api.act(item.id, op);
       await load.refresh();
       if (op === "interest") router.push("/matches");
+      setFeedback(op === "save" ? "Saved. Find it under Saved results." : "");
     });
   return (
     <Page
@@ -143,7 +153,10 @@ export function Discovery({ saved = false }: { saved?: boolean }) {
       {filter && (
         <Card>
           <Copy kind="sub">Filters</Copy>
-          <Copy kind="small">Narrow results by locality and room type.</Copy>
+          <Copy kind="small">
+            These filters narrow the rooms that fit your housing profile.
+          </Copy>
+          <Copy kind="label">Neighbourhoods</Copy>
           <Choices
             values={localities}
             current={places}
@@ -156,6 +169,7 @@ export function Discovery({ saved = false }: { saved?: boolean }) {
               );
             }}
           />
+          <Copy kind="label">Room type</Copy>
           <Choices
             values={["Any", "Private", "Shared"]}
             current={room}
@@ -165,6 +179,13 @@ export function Discovery({ saved = false }: { saved?: boolean }) {
             }}
           />
           <Button title="Done" tone="lime" onPress={() => show(false)} />
+          {(places.length > 0 || room !== "Any") && (
+            <Button
+              title="Clear Discover filters"
+              tone="plain"
+              onPress={clearFilters}
+            />
+          )}
         </Card>
       )}
       {!!(action.error || load.error) && (
@@ -180,42 +201,130 @@ export function Discovery({ saved = false }: { saved?: boolean }) {
       {load.busy && !load.value && (
         <ActivityIndicator accessibilityLabel="Loading results" color={c.ink} />
       )}
+      {!!feedback && <Notice body={feedback} />}
       {!load.busy && !load.error && !visible.length && (
         <Card>
           <Icon name={saved ? "bookmark" : "compass"} size={30} />
           <Copy kind="sub">
             {saved
               ? "Nothing saved yet"
-              : host
-                ? "No flatmates on this page"
-                : "No rooms on this page"}
+              : offset > 0
+                ? "You’re at the end of the results"
+                : load.value?.available === 0
+                  ? host
+                    ? "No flatmates available"
+                    : "No rooms available"
+                  : host
+                    ? "No flatmates match this search"
+                    : "No rooms match this search"}
           </Copy>
-          <Copy>
-            {saved
-              ? "Save a result in Discover to revisit it here."
-              : host
-                ? "Publish an active room so Flatly can check who fits your listing."
-                : "Review your budget, areas, dates and dealbreakers for more results."}
-          </Copy>
-          <Button
-            title={
-              saved
-                ? "Go to Discover"
-                : host
-                  ? "Manage your room"
-                  : "Edit housing preferences"
-            }
-            tone="lime"
-            onPress={() =>
-              router.push(saved ? "/discover" : host ? "/listing" : "/housing")
-            }
-          />
-          {!saved && (
+          {saved ? (
+            <>
+              <Copy>Save a result in Discover to revisit it here.</Copy>
+              <Button
+                title="Go to Discover"
+                tone="lime"
+                onPress={() => router.push("/discover")}
+              />
+            </>
+          ) : offset > 0 ? (
             <Button
-              title="Refresh"
-              tone="outline"
-              onPress={() => void load.refresh()}
+              title="Back to first page"
+              tone="lime"
+              onPress={() => setOffset(0)}
             />
+          ) : (
+            <>
+              {!!exclusions?.housing && (
+                <Copy>
+                  {host
+                    ? "Some demo flatmates’ housing requirements don’t fit your listing."
+                    : "Your saved areas, budget, dates or room requirements exclude some demo rooms."}
+                </Copy>
+              )}
+              {!!exclusions?.filters && (
+                <Copy>
+                  Discover filters hide some results that fit your housing
+                  requirements.
+                </Copy>
+              )}
+              {!!exclusions?.lifestyle && (
+                <>
+                  <Copy>
+                    Some results are excluded by lifestyle dealbreakers. You can
+                    review your own expectations in Living preferences.
+                  </Copy>
+                  <Button
+                    title="Review living preferences"
+                    tone="outline"
+                    onPress={() => router.push("/preferences")}
+                  />
+                </>
+              )}
+              {!!exclusions?.passed && (
+                <>
+                  <Copy>
+                    Some matching results were passed earlier in this demo.
+                  </Copy>
+                  <Button
+                    title="Restore passed demo results"
+                    tone="outline"
+                    busy={action.busy}
+                    onPress={() =>
+                      void action.run(async () => {
+                        await demo.restorePassed();
+                        await load.refresh();
+                      })
+                    }
+                  />
+                </>
+              )}
+              {!!exclusions?.contacted && (
+                <>
+                  <Copy>Some results already have an interest or match.</Copy>
+                  <Button
+                    title="Open Matches"
+                    tone="outline"
+                    onPress={() => router.push("/matches")}
+                  />
+                </>
+              )}
+              {load.value?.available === 0 && (
+                <Copy>
+                  {host
+                    ? "An active listing is needed to discover demo flatmates. If yours is active, there are no demo flatmates available right now."
+                    : "There are no available demo rooms to compare right now. Check your discovery visibility under Account and privacy."}
+                </Copy>
+              )}
+              {(places.length > 0 || room !== "Any") && (
+                <Button
+                  title="Clear Discover filters"
+                  tone="outline"
+                  onPress={clearFilters}
+                />
+              )}
+              {!exclusions && (
+                <Copy>
+                  {host
+                    ? "Check that your listing is active and review your Discover filters."
+                    : "Review your saved housing requirements or clear your Discover filters."}
+                </Copy>
+              )}
+              {(host || !exclusions || exclusions.housing > 0) && (
+                <Button
+                  title={host ? "Manage your room" : "Edit housing profile"}
+                  tone="lime"
+                  onPress={() => router.push(host ? "/listing" : "/housing")}
+                />
+              )}
+              {load.value?.available === 0 && !host && (
+                <Button
+                  title="Account and privacy"
+                  tone="outline"
+                  onPress={() => router.push("/settings")}
+                />
+              )}
+            </>
           )}
         </Card>
       )}
@@ -291,7 +400,7 @@ export function Discovery({ saved = false }: { saved?: boolean }) {
           </View>
         </Card>
       ))}
-      {(offset > 0 || (load.value?.length ?? 0) >= 20) && (
+      {(offset > 0 || visible.length >= 20) && (
         <View style={styles.row}>
           {offset > 0 && (
             <Button
@@ -299,8 +408,8 @@ export function Discovery({ saved = false }: { saved?: boolean }) {
               tone="outline"
               onPress={() => setOffset(Math.max(0, offset - 20))}
             />
-          )}{" "}
-          {(load.value?.length ?? 0) >= 20 && (
+          )}
+          {visible.length >= 20 && (
             <Button
               title="Next page"
               tone="outline"

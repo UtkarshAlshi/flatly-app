@@ -1,10 +1,12 @@
 import { useState } from "react";
-import { View } from "react-native";
+import { Pressable, View } from "react-native";
 import { useRouter } from "expo-router";
+import { demoRoomAreas } from "../data/demo";
 import { isDemo } from "../data/live";
 import { api, useSession } from "../data/session";
 import {
   amenities,
+  day,
   furnishing,
   isDay,
   localities,
@@ -28,6 +30,7 @@ import {
   Notice,
   Page,
   c,
+  styles,
 } from "../ui/kit";
 import { useAction } from "../ui/remote";
 
@@ -47,15 +50,19 @@ function Preference({
   value = defaults,
   onChange,
   compact = false,
+  showTitle = true,
 }: {
   question: Question;
   value?: Answer;
   onChange: (value: Answer) => void;
   compact?: boolean;
+  showTitle?: boolean;
 }) {
+  const [sharing, setSharing] = useState(false);
   return (
     <Card>
-      <Copy kind="label">{question.label}</Copy>
+      {showTitle && <Copy kind="sub">{question.label}</Copy>}
+      <Copy kind="label">My habit</Copy>
       <Choices
         values={question.choices}
         current={value.habit}
@@ -63,13 +70,13 @@ function Preference({
       />
       {!compact && (
         <>
-          <Copy kind="small">I prefer my flatmate to choose</Copy>
+          <Copy kind="label">What I expect from a flatmate</Copy>
           <Choices
             values={["Any", ...question.choices]}
             current={value.wants}
             onSelect={(wants) => onChange({ ...value, wants })}
           />
-          <Copy kind="small">Importance</Copy>
+          <Copy kind="small">How important is that expectation?</Copy>
           <Choices
             values={["Flexible", "Important", "Non-negotiable"]}
             current={
@@ -93,13 +100,26 @@ function Preference({
           />
         </>
       )}
-      <Choices
-        values={["Private", "Share in comparisons"]}
-        current={value.share ? "Share in comparisons" : "Private"}
-        onSelect={(option) =>
-          onChange({ ...value, share: option !== "Private" })
-        }
-      />
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: sharing }}
+        onPress={() => setSharing(!sharing)}
+        style={[styles.row, { minHeight: 48 }]}
+      >
+        <Copy kind="small">
+          Sharing · {value.share ? "Shared in comparisons" : "Private"}
+        </Copy>
+        <Icon name={sharing ? "chevron-up" : "chevron-down"} size={16} />
+      </Pressable>
+      {sharing && (
+        <Choices
+          values={["Private", "Share in comparisons"]}
+          current={value.share ? "Share in comparisons" : "Private"}
+          onSelect={(option) =>
+            onChange({ ...value, share: option !== "Private" })
+          }
+        />
+      )}
     </Card>
   );
 }
@@ -136,6 +156,7 @@ export function ProfileForm({
       : 2;
   });
   const [category, setCategory] = useState(categories[0]);
+  const [openQuestion, setOpenQuestion] = useState<string>();
   const [validation, setValidation] = useState("");
   const action = useAction();
   const onboarding = mode === "onboarding";
@@ -285,6 +306,7 @@ export function ProfileForm({
       )}
       {(housing || (onboarding && step === 0)) && (
         <>
+          {housing && <Copy kind="sub">About you</Copy>}
           <Field
             label="Display name"
             maxLength={40}
@@ -292,6 +314,7 @@ export function ProfileForm({
             onChangeText={(name) => patch("name", name)}
             placeholder="First name or nickname"
           />
+          {housing && <Copy kind="sub">Housing goal</Copy>}
           <Card
             style={
               value.role === "seeker"
@@ -345,7 +368,13 @@ export function ProfileForm({
       )}
       {(housing || (onboarding && step === 1)) && (
         <>
+          {housing && <Copy kind="sub">Location and budget</Copy>}
           <Copy kind="label">Pune localities</Copy>
+          {isDemo && value.role === "seeker" && (
+            <Notice
+              body={`The two fictional rooms are private rooms in ${demoRoomAreas.join(" and ")}. Select either area you’d consider to include it in your search.`}
+            />
+          )}
           <Choices
             values={localities}
             current={value.localities}
@@ -353,6 +382,13 @@ export function ProfileForm({
               patch("localities", toggle(value.localities, option))
             }
           />
+          {isDemo && value.role === "seeker" && (
+            <Button
+              title="Search Baner and Aundh"
+              tone="outline"
+              onPress={() => patch("localities", [...demoRoomAreas])}
+            />
+          )}
           <Field
             label="Maximum monthly budget (₹)"
             keyboardType="number-pad"
@@ -369,6 +405,7 @@ export function ProfileForm({
       )}
       {(housing || (onboarding && step === 2)) && (
         <>
+          {housing && <Copy kind="sub">Room and move-in</Copy>}
           <Copy kind="label">Room type</Copy>
           <Choices
             values={["Private", "Shared"]}
@@ -389,6 +426,16 @@ export function ProfileForm({
             maxLength={10}
             onChangeText={(text) => patch("moveUntil", text)}
           />
+          {isDemo && value.role === "seeker" && (
+            <Button
+              title="Search the next 45 days"
+              tone="outline"
+              onPress={() => {
+                set((p) => ({ ...p, moveFrom: day(), moveUntil: day(45) }));
+                setValidation("");
+              }}
+            />
+          )}
           <Copy kind="label">Furnishing</Copy>
           <Choices
             values={furnishing}
@@ -428,7 +475,7 @@ export function ProfileForm({
       )}
       {onboarding && step === 3 && (
         <>
-          <Notice body="Answers are private by default. Choose Share in comparisons to let eligible people see a habit you both shared." />
+          <Notice body="Choose what you usually do. Answers are private by default. Open Sharing on any topic to opt in." />
           {essentials.map((q) => (
             <Preference
               key={q.id}
@@ -466,18 +513,57 @@ export function ProfileForm({
           <Choices
             values={categories}
             current={category}
-            onSelect={setCategory}
+            onSelect={(next) => {
+              setCategory(next);
+              setOpenQuestion(undefined);
+            }}
           />
           {questions
             .filter((q) => q.category === category)
-            .map((q) => (
-              <Preference
-                key={q.id}
-                question={q}
-                value={value.answers[q.id]}
-                onChange={(next) => answer(q, next)}
-              />
-            ))}
+            .map((q) => {
+              const expanded = openQuestion === q.id;
+              const current = value.answers[q.id];
+              return (
+                <View key={q.id} style={{ gap: 8 }}>
+                  <Card
+                    style={{
+                      padding: 0,
+                      borderColor: expanded ? c.sage : c.line,
+                    }}
+                  >
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityState={{ expanded }}
+                      onPress={() =>
+                        setOpenQuestion(expanded ? undefined : q.id)
+                      }
+                      style={[styles.row, { minHeight: 56, padding: 12 }]}
+                    >
+                      <View style={{ flex: 1, gap: 2 }}>
+                        <Copy kind="label">{q.label}</Copy>
+                        <Copy kind="small">
+                          {current?.habit
+                            ? "My habit · " + current.habit
+                            : "Add an answer"}
+                        </Copy>
+                      </View>
+                      <Icon
+                        name={expanded ? "chevron-up" : "chevron-down"}
+                        size={16}
+                      />
+                    </Pressable>
+                  </Card>
+                  {expanded && (
+                    <Preference
+                      question={q}
+                      showTitle={false}
+                      value={current}
+                      onChange={(next) => answer(q, next)}
+                    />
+                  )}
+                </View>
+              );
+            })}
         </>
       )}
     </Page>

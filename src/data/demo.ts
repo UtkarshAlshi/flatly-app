@@ -1,5 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { compatibility } from "../domain/matching";
+import { compatibility, evaluateCompatibility } from "../domain/matching";
 import { essentials } from "../domain/questions";
 import {
   day,
@@ -89,18 +89,19 @@ const fixtures: Profile[] = [
     },
   },
 ];
-const rooms: Listing[] = [
+export const demoRoomAreas = ["Baner", "Aundh"];
+const demoRooms = (): Listing[] => [
   {
     ...newListing("tara"),
     id: "baner-room",
+    locality: demoRoomAreas[0],
     title: "A sunny room in Baner",
     rent: 14500,
     available: day(5),
     amenities: ["Wi-Fi", "Washing machine", "Lift"],
     about:
       "A furnished private room with a big window in a two-person flat. There’s a shared kitchen and a little balcony for morning chai.",
-    rules:
-      "Quiet after 10 pm. Give the flat a heads-up before overnight visits.",
+    rules: "Quiet after 10 pm. No overnight guests.",
     photos: ["baner"],
     status: "active",
   },
@@ -108,7 +109,7 @@ const rooms: Listing[] = [
     ...newListing("kabir"),
     id: "aundh-room",
     title: "A cosy corner in Aundh",
-    locality: "Aundh",
+    locality: demoRoomAreas[1],
     rent: 16500,
     available: day(12),
     amenities: ["Wi-Fi", "Parking", "Washing machine"],
@@ -150,9 +151,10 @@ export function createDemo(
     );
     return next;
   }
-  function find(state: Stored): Candidate[] {
+  function find(state: Stored) {
     const p = state.profile;
     if (!p.visible) return [];
+    const rooms = p.role === "seeker" ? demoRooms() : [];
     return fixtures
       .filter(
         (other) => other.role !== p.role && !state.blocks.includes(other.id),
@@ -165,23 +167,73 @@ export function createDemo(
         if (!listing || listing.status !== "active" || listing.expires < day())
           return [];
         const id = p.role === "host" ? other.id : listing.id;
-        return [
-          {
-            id,
-            person: other.id,
-            name: other.name,
-            locality: listing.locality,
-            about: other.about,
-            rent: p.role === "host" ? other.budget : listing.rent,
-            room: listing.room,
-            available: p.role === "host" ? other.moveFrom : listing.available,
-            image: p.role === "host" ? "people" : listing.photos[0],
-            listing: p.role === "seeker" ? listing : undefined,
-            fit: compatibility(p, other, listing),
-          },
-        ];
+        const { fit, housingExcluded } = evaluateCompatibility(
+          p,
+          other,
+          listing,
+        );
+        const candidate: Candidate = {
+          id,
+          person: other.id,
+          name: other.name,
+          locality: listing.locality,
+          about: other.about,
+          rent: p.role === "host" ? other.budget : listing.rent,
+          room: listing.room,
+          available: p.role === "host" ? other.moveFrom : listing.available,
+          image: p.role === "host" ? "people" : listing.photos[0],
+          listing: p.role === "seeker" ? listing : undefined,
+          fit,
+        };
+        return [{ candidate, housingExcluded }];
       });
   }
+  async function search(
+    view: "discover" | "saved",
+    offset = 0,
+    places: string[] = [],
+    room?: string,
+  ) {
+    const s = await read();
+    const exclusions = {
+      housing: 0,
+      filters: 0,
+      lifestyle: 0,
+      passed: 0,
+      contacted: 0,
+    };
+    const available = find(s);
+    const results = available
+      .filter(({ candidate, housingExcluded }) => {
+        const { id, locality, room: roomType, person, fit } = candidate;
+        const passesFilters =
+          (!places.length || places.includes(locality)) &&
+          (!room || roomType === room);
+        if (view === "saved") return passesFilters && s.actions[id] === "save";
+        if (housingExcluded) exclusions.housing++;
+        else if (!passesFilters) exclusions.filters++;
+        else if (fit.conflicts.length) exclusions.lifestyle++;
+        else if (
+          s.actions[id] === "interest" ||
+          s.interests.some(
+            (i) =>
+              i.person === person && (!i.incoming || i.status !== "pending"),
+          )
+        )
+          exclusions.contacted++;
+        else if (s.actions[id] === "pass") exclusions.passed++;
+        else return true;
+        return false;
+      })
+      .map(({ candidate }) => candidate)
+      .sort((a, b) => (b.fit.score ?? -1) - (a.fit.score ?? -1));
+    return {
+      items: results.slice(offset, offset + 20),
+      exclusions,
+      available: available.length,
+    };
+  }
+
   return {
     async auth() {
       return (await read()).active;
@@ -232,37 +284,32 @@ export function createDemo(
             });
         }
       }),
+    search,
     async candidates(
       view: "discover" | "saved",
       offset = 0,
       places: string[] = [],
       room?: string,
     ) {
-      const s = await read();
-      return find(s)
-        .filter(
-          (a) =>
-            (!places.length || places.includes(a.locality)) &&
-            (!room || a.room === room),
-        )
-        .filter((a) =>
-          view === "saved"
-            ? s.actions[a.id] === "save"
-            : a.fit.conflicts.length === 0 &&
-              !["pass", "interest"].includes(s.actions[a.id]) &&
-              !s.interests.some(
-                (i) => i.person === a.person && i.status !== "pending",
-              ),
-        )
-        .sort((a, b) => (b.fit.score ?? -1) - (a.fit.score ?? -1))
-        .slice(offset, offset + 20);
+      return (await search(view, offset, places, room)).items;
     },
+    restorePassed: () =>
+      change((s) => {
+        for (const [id, action] of Object.entries(s.actions)) {
+          if (action === "pass") delete s.actions[id];
+        }
+      }),
     async candidate(id: string) {
-      return find(await read()).find((item) => item.id === id) ?? null;
+      return (
+        find(await read()).find(({ candidate }) => candidate.id === id)
+          ?.candidate ?? null
+      );
     },
     act: (id: string, action: "save" | "pass" | "interest" | "unsave") =>
       change((s) => {
-        const result = find(s).find((a) => a.id === id);
+        const result = find(s).find(
+          ({ candidate }) => candidate.id === id,
+        )?.candidate;
         if (!result) throw Error("This profile is no longer available.");
         if (action === "interest") {
           if (result.fit.conflicts.length)
@@ -317,7 +364,9 @@ export function createDemo(
           const last = s.messages[i.conversation ?? ""]?.at(-1);
           return {
             ...i,
-            candidate: find(s).find((c) => c.person === i.person)?.id,
+            candidate: find(s).find(
+              ({ candidate }) => candidate.person === i.person,
+            )?.candidate.id,
             preview: last?.body,
             lastAt: last?.at,
           };
@@ -333,7 +382,9 @@ export function createDemo(
             !s.blocks.includes(i.person),
         );
         if (!item) throw Error("This request is unavailable.");
-        const candidate = find(s).find((entry) => entry.person === item.person);
+        const candidate = find(s).find(
+          ({ candidate }) => candidate.person === item.person,
+        )?.candidate;
         if (accept && (!candidate || candidate.fit.conflicts.length))
           throw Error("This request no longer meets the room requirements.");
         item.status = accept ? "accepted" : "declined";
