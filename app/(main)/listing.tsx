@@ -1,8 +1,8 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Image, View } from "react-native";
 import { useRouter } from "expo-router";
 import * as Picker from "expo-image-picker";
-import { isDemo, photo } from "../../src/data/live";
+import { isDemo, photo, signPhoto } from "../../src/data/live";
 import { api, useSession } from "../../src/data/session";
 import { images } from "../../src/data/visuals";
 import {
@@ -31,6 +31,29 @@ function Editor({ initial }: { initial: Listing }) {
   const [value, set] = useState(initial);
   const [preview, setPreview] = useState<Record<string, string>>({});
   const action = useAction();
+  useEffect(() => {
+    if (isDemo) return;
+    let current = true;
+    void Promise.all(
+      initial.photos.map(
+        async (path) => [path, await signPhoto(path)] as const,
+      ),
+    )
+      .then((entries) => {
+        if (!current) return;
+        const signed = entries.flatMap(([path, uri]) =>
+          uri ? [[path, uri]] : [],
+        );
+        setPreview((existing) => ({
+          ...Object.fromEntries(signed),
+          ...existing,
+        }));
+      })
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, [initial.photos]);
   function patch<K extends keyof Listing>(key: K, next: Listing[K]) {
     set((old) => ({ ...old, [key]: next }));
   }
@@ -46,21 +69,21 @@ function Editor({ initial }: { initial: Listing }) {
         !isDay(value.available)
       )
         throw Error("Check your title, rent, deposit, occupancy and date.");
-      const photos = await Promise.all(
-        value.photos.map((path) =>
-          !isDemo && preview[path] && path.startsWith("local:")
-            ? photo(preview[path], path.split(":")[1])
-            : path,
-        ),
-      );
-      set((old) => ({ ...old, photos }));
-      setPreview((current) =>
-        Object.fromEntries(
-          photos
-            .map((path, index) => [path, current[value.photos[index]]])
-            .filter(([, uri]) => uri),
-        ),
-      );
+      const photos = [];
+      for (const path of value.photos) {
+        const uri = preview[path];
+        if (isDemo || !uri || !path.startsWith("local:")) {
+          photos.push(path);
+          continue;
+        }
+        const uploaded = await photo(uri, path.split(":")[1]);
+        set((old) => ({
+          ...old,
+          photos: old.photos.map((item) => (item === path ? uploaded : item)),
+        }));
+        setPreview((old) => ({ ...old, [uploaded]: uri }));
+        photos.push(uploaded);
+      }
       await api.saveListing({
         ...value,
         photos,

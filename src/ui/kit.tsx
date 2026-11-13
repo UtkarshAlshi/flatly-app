@@ -15,7 +15,7 @@ import {
   type ScrollViewProps,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Feather } from "@expo/vector-icons";
+import Feather from "@expo/vector-icons/Feather";
 import { useRouter } from "expo-router";
 export const c = {
   canvas: "#F6F2E9",
@@ -47,7 +47,16 @@ export function Icon({
   size?: number;
   color?: ColorValue;
 }) {
-  return <Feather name={name} size={size} color={color} />;
+  return (
+    <Feather
+      name={name}
+      size={size}
+      color={color}
+      accessibilityElementsHidden
+      importantForAccessibility="no"
+      aria-hidden
+    />
+  );
 }
 export function Button({
   title,

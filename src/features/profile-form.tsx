@@ -59,9 +59,7 @@ function Preference({
       <Choices
         values={question.choices}
         current={value.habit}
-        onSelect={(habit) =>
-          onChange({ ...value, habit, share: compact ? true : value.share })
-        }
+        onSelect={(habit) => onChange({ ...value, habit })}
       />
       {!compact && (
         <>
@@ -93,15 +91,15 @@ function Preference({
               })
             }
           />
-          <Choices
-            values={["Private", "Share in comparisons"]}
-            current={value.share ? "Share in comparisons" : "Private"}
-            onSelect={(option) =>
-              onChange({ ...value, share: option !== "Private" })
-            }
-          />
         </>
       )}
+      <Choices
+        values={["Private", "Share in comparisons"]}
+        current={value.share ? "Share in comparisons" : "Private"}
+        onSelect={(option) =>
+          onChange({ ...value, share: option !== "Private" })
+        }
+      />
     </Card>
   );
 }
@@ -129,7 +127,14 @@ export function ProfileForm({
   const router = useRouter();
   const { save } = useSession();
   const [value, set] = useState(initial);
-  const [step, go] = useState(0);
+  const [step, go] = useState(() => {
+    if (mode !== "onboarding" || !initial.adult || !initial.name.trim())
+      return 0;
+    if (!initial.localities.length) return 1;
+    return essentials.every((question) => initial.answers[question.id]?.habit)
+      ? 4
+      : 2;
+  });
   const [category, setCategory] = useState(categories[0]);
   const [validation, setValidation] = useState("");
   const action = useAction();
@@ -423,7 +428,7 @@ export function ProfileForm({
       )}
       {onboarding && step === 3 && (
         <>
-          <Notice body="These habits can appear in a comparison. You can make any answer private in Living preferences." />
+          <Notice body="Answers are private by default. Choose Share in comparisons to let eligible people see a habit you both shared." />
           {essentials.map((q) => (
             <Preference
               key={q.id}

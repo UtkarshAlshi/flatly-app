@@ -89,7 +89,7 @@ export async function getSession(): Promise<Session | null> {
   if (error) throw Error(error.message);
   return data.session;
 }
-async function signPhoto(path: string) {
+export async function signPhoto(path: string) {
   const { data } = await client()
     .storage.from("room-photos")
     .createSignedUrl(path, 120);
