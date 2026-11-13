@@ -66,7 +66,7 @@ export default function Welcome() {
           and the little things that make a place feel like home.
         </Copy>
       </View>
-      {error && (
+      {!!error && (
         <>
           <Notice error body={error} />
           <Button title="Retry" onPress={() => void reload()} />

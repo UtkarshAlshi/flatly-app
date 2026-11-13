@@ -96,7 +96,7 @@ export default function Chat() {
             : "Keep contact and payment information private."
         }
         right={
-          person && (
+          !!person && (
             <IconButton
               name="flag"
               label="Report or block"
@@ -107,7 +107,7 @@ export default function Chat() {
           )
         }
       />
-      {(load.error || action.error) && (
+      {!!(load.error || action.error) && (
         <Notice error body={load.error || action.error} />
       )}
       {load.busy && !load.value && <Notice body="Loading messages…" />}

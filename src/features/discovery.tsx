@@ -167,7 +167,7 @@ export function Discovery({ saved = false }: { saved?: boolean }) {
           <Button title="Done" tone="lime" onPress={() => show(false)} />
         </Card>
       )}
-      {(action.error || load.error) && (
+      {!!(action.error || load.error) && (
         <>
           <Notice error body={action.error || load.error} />
           <Button

@@ -33,7 +33,7 @@ export default function Candidate() {
             (load.busy ? "Loading profile…" : "This result is unavailable.")
           }
         />
-        {load.error && (
+        {!!load.error && (
           <Button title="Retry" onPress={() => void load.refresh()} />
         )}
       </Page>

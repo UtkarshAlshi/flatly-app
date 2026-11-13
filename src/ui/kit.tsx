@@ -88,9 +88,9 @@ export function Button({
     >
       {busy ? (
         <ActivityIndicator color={foreground} />
-      ) : (
-        icon && <Icon name={icon} color={foreground} />
-      )}
+      ) : icon ? (
+        <Icon name={icon} color={foreground} />
+      ) : null}
       <Copy kind="label" style={{ color: foreground, textAlign: "center" }}>
         {title}
       </Copy>
@@ -218,7 +218,7 @@ export function Page({
         >
           {children}
         </ScrollView>
-        {footer && <View style={styles.footer}>{footer}</View>}
+        {footer ? <View style={styles.footer}>{footer}</View> : null}
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
@@ -255,7 +255,7 @@ export function Header({
         </Copy>
         {!back && right}
       </View>
-      {subtitle && <Copy>{subtitle}</Copy>}
+      {!!subtitle && <Copy>{subtitle}</Copy>}
     </View>
   );
 }
@@ -282,7 +282,7 @@ export function Notice({
       accessibilityLiveRegion="polite"
       style={[styles.notice, error && { backgroundColor: "#F9E0D8" }]}
     >
-      {title && <Copy kind="label">{title}</Copy>}
+      {!!title && <Copy kind="label">{title}</Copy>}
       <Copy style={error ? { color: c.danger } : undefined}>{body}</Copy>
     </View>
   );

@@ -37,7 +37,7 @@ export default function Matches() {
             : "Interest requests and conversations in one place."
         }
       />
-      {(action.error || load.error) && (
+      {!!(action.error || load.error) && (
         <>
           <Notice error body={action.error || load.error} />
           <Button

@@ -187,7 +187,7 @@ function Editor({ initial }: { initial: Listing }) {
       <Copy kind="sub">Photos</Copy>
       {value.photos.map((path, index) => (
         <View key={path} style={{ gap: 6 }}>
-          {(preview[path] || images[path] || isDemo) && (
+          {!!(preview[path] || images[path] || isDemo) && (
             <Image
               accessibilityLabel={"Room photo " + (index + 1)}
               source={images[path] ?? { uri: preview[path] ?? path }}
@@ -228,7 +228,7 @@ function Editor({ initial }: { initial: Listing }) {
           void save(initial.status === "active" ? "paused" : "draft")
         }
       />
-      {initial.id && (
+      {!!initial.id && (
         <Button
           title="Mark as filled"
           tone="plain"
@@ -254,7 +254,7 @@ export default function ListingEditor() {
       <Page>
         <Header back title="Your room" />
         <Notice error={!!load.error} body={load.error || "Loading room…"} />
-        {load.error && (
+        {!!load.error && (
           <Button title="Retry" onPress={() => void load.refresh()} />
         )}
       </Page>
