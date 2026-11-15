@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Image, View } from "react-native";
 import { useRouter } from "expo-router";
 import * as Picker from "expo-image-picker";
-import { isDemo, photo, signPhoto } from "../../src/data/live";
+import { isDemo, photo, downloadPhoto } from "../../src/data/live";
 import { api, useSession } from "../../src/data/session";
 import { images } from "../../src/data/visuals";
 import {
@@ -36,16 +36,17 @@ function Editor({ initial }: { initial: Listing }) {
     let current = true;
     void Promise.all(
       initial.photos.map(
-        async (path) => [path, await signPhoto(path)] as const,
+        async (path) =>
+          [path, await downloadPhoto(path).catch(() => undefined)] as const,
       ),
     )
       .then((entries) => {
         if (!current) return;
-        const signed = entries.flatMap(([path, uri]) =>
+        const downloaded = entries.flatMap(([path, uri]) =>
           uri ? [[path, uri]] : [],
         );
         setPreview((existing) => ({
-          ...Object.fromEntries(signed),
+          ...Object.fromEntries(downloaded),
           ...existing,
         }));
       })
@@ -76,7 +77,7 @@ function Editor({ initial }: { initial: Listing }) {
           photos.push(path);
           continue;
         }
-        const uploaded = await photo(uri, path.split(":")[1]);
+        const uploaded = await photo(uri);
         set((old) => ({
           ...old,
           photos: old.photos.map((item) => (item === path ? uploaded : item)),
@@ -100,8 +101,7 @@ function Editor({ initial }: { initial: Listing }) {
       });
       if (result.canceled) return;
       const asset = result.assets[0];
-      const mime = asset.mimeType ?? "image/jpeg";
-      const path = isDemo ? asset.uri : "local:" + mime + ":" + Date.now();
+      const path = isDemo ? asset.uri : "local:" + Date.now();
       setPreview((old) => ({ ...old, [path]: asset.uri }));
       patch("photos", [...value.photos, path]);
     });

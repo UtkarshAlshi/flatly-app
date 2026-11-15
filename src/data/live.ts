@@ -1,5 +1,6 @@
 import "react-native-url-polyfill/auto";
 import { createClient, processLock, type Session } from "@supabase/supabase-js";
+import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import * as SecureStore from "expo-secure-store";
 import { AppState, Platform } from "react-native";
 import {
@@ -53,7 +54,7 @@ const storage =
         },
       };
 export const supabase =
-  mode === "live" && url && key
+  mode === "live" && url && key && /^sb_publishable_[A-Za-z0-9_-]+$/.test(key)
     ? createClient(url, key, {
         auth: {
           storage,
@@ -89,42 +90,66 @@ export async function getSession(): Promise<Session | null> {
   if (error) throw Error(error.message);
   return data.session;
 }
-export async function signPhoto(path: string) {
-  const { data } = await client()
-    .storage.from("room-photos")
-    .createSignedUrl(path, 120);
-  return data?.signedUrl;
+export async function downloadPhoto(path: string): Promise<string | undefined> {
+  const session = await getSession();
+  if (!url || !key || !session) return undefined;
+  const object = path.split("/").map(encodeURIComponent).join("/");
+  const response = await fetch(
+    url.replace(/\/$/, "") +
+      "/storage/v1/object/authenticated/room-photos/" +
+      object,
+    {
+      headers: { Authorization: "Bearer " + session.access_token, apikey: key },
+      cache: "no-store",
+    },
+  );
+  if (!response.ok) return undefined;
+  const blob = await response.blob();
+  if (
+    blob.size > 5_000_000 ||
+    !["image/jpeg", "image/png", "image/webp"].includes(blob.type)
+  )
+    return undefined;
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () =>
+      resolve(typeof reader.result === "string" ? reader.result : undefined);
+    reader.onerror = () => reject(new Error("Could not read room photo."));
+    reader.readAsDataURL(blob);
+  });
 }
 async function withPhoto(item: Candidate): Promise<Candidate> {
   return {
     ...item,
-    image: item.image ? await signPhoto(item.image) : undefined,
+    image: item.image
+      ? await downloadPhoto(item.image).catch(() => undefined)
+      : undefined,
   };
 }
-export async function photo(uri: string, mime: string) {
-  const ext = (
-    { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" } as Record<
-      string,
-      string
-    >
-  )[mime];
-  if (!ext) throw Error("Choose a JPEG, PNG or WebP photo.");
+export async function photo(uri: string) {
   const uid = (await getSession())?.user.id;
   if (!uid) throw Error("Sign in to upload photos.");
-  const blob = await (await fetch(uri)).arrayBuffer();
+  // Save decoded pixels as a new JPEG, rather than uploading the picker file.
+  const context = ImageManipulator.manipulate(uri);
+  const image = await context.renderAsync();
+  const sanitized = await image.saveAsync({
+    format: SaveFormat.JPEG,
+    compress: 0.8,
+  });
+  const response = await fetch(sanitized.uri);
+  if (!response.ok) throw Error("Could not prepare room photo.");
+  const blob = await response.arrayBuffer();
   if (blob.byteLength > 5_000_000)
     throw Error("Choose a photo smaller than 5 MB.");
   const path =
-    uid +
-    "/" +
-    Date.now() +
-    "-" +
-    Math.random().toString(36).slice(2) +
-    "." +
-    ext;
+    uid + "/" + Date.now() + "-" + Math.random().toString(36).slice(2) + ".jpg";
   const { error } = await client()
     .storage.from("room-photos")
-    .upload(path, blob, { contentType: mime, upsert: false });
+    .upload(path, blob, {
+      contentType: "image/jpeg",
+      upsert: false,
+      cacheControl: "0",
+    });
   if (error) throw Error(error.message);
   return path;
 }
@@ -192,6 +217,8 @@ export const live = {
   },
   async deleteAccount() {
     await rpc("request_deletion");
-    await this.signOut();
+    // The deletion RPC is authoritative. A revocation network failure must
+    // not turn an already accepted deletion into a failed request.
+    await client().auth.signOut({ scope: "local" });
   },
 };

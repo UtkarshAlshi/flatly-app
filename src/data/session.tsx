@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -26,30 +27,38 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const revision = useRef(0);
   const reload = useCallback(async () => {
+    const request = ++revision.current;
     try {
       if (!isDemo && !supabase) {
         setProfile(null);
         return;
       }
       const active = isDemo ? await demo.auth() : await getSession();
-      setProfile(active ? await api.profile() : null);
+      const next = active ? await api.profile() : null;
+      if (request !== revision.current) return;
+      setProfile(next);
       setError("");
     } catch (e) {
+      if (request !== revision.current) return;
+      setProfile(null);
       setError(errorText(e));
     } finally {
-      setLoading(false);
+      if (request === revision.current) setLoading(false);
     }
   }, []);
   useEffect(() => {
     const initial = setTimeout(() => void reload(), 0);
     const subscription = supabase?.auth.onAuthStateChange((event) => {
-      if (
-        event === "SIGNED_IN" ||
-        event === "SIGNED_OUT" ||
-        event === "USER_UPDATED"
-      )
+      if (event === "SIGNED_OUT") {
+        revision.current++;
+        setProfile(null);
+        setError("");
+        setLoading(false);
+      } else if (event === "SIGNED_IN" || event === "USER_UPDATED") {
         setTimeout(() => void reload(), 0);
+      }
     });
     return () => {
       clearTimeout(initial);
@@ -57,8 +66,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     };
   }, [reload]);
   async function save(value: Profile) {
+    const request = revision.current;
     await api.saveProfile(value);
-    setProfile(value);
+    if (request === revision.current) setProfile(value);
   }
   return (
     <Context.Provider value={{ profile, loading, error, reload, save }}>

@@ -41,10 +41,20 @@ declare
   profile_b jsonb:=pg_temp.fixture('Host','host');
   profile_c jsonb:=pg_temp.fixture('Unrelated','seeker');
   path text:=b::text||'/test.jpg';
-  room_id uuid; connection uuid; result jsonb; report_id uuid; i integer;
+  room_id uuid; connection uuid; result jsonb; baseline jsonb; detail jsonb; report_id uuid; i integer;
 begin
+  perform pg_temp.require(not exists(
+    select from pg_class c join pg_namespace n on n.oid=c.relnamespace
+    where n.nspname='flatly' and c.relkind='r' and not c.relrowsecurity
+  ),'all private tables have RLS');
+  perform pg_temp.require(not has_table_privilege('authenticated','flatly.profiles','select')
+    and not has_table_privilege('anon','flatly.listings','select')
+    and not has_function_privilege('authenticated','flatly.disclosed_fit(jsonb,jsonb,jsonb)','execute')
+    and not has_function_privilege('authenticated','flatly.fit(jsonb,jsonb,jsonb)','execute'),
+    'private tables and raw scoring are unavailable to client roles');
   set local role anon;
   perform pg_temp.denied('select public.browse(''discover'')');
+  perform pg_temp.denied('select public.moderation_queue()');
   reset role;
 
   set local role authenticated;
@@ -70,16 +80,53 @@ begin
   perform pg_temp.denied('select * from flatly.profiles');
   perform pg_temp.denied('update flatly.listings set value=''{}''');
   perform pg_temp.denied('select public.save_listing(''{}'')');
-  perform pg_temp.require(flatly.can_read_photo(a,path),'eligible seeker can read room media');
+  perform pg_temp.require(flatly.can_read_photo(a,path),'housing-eligible seeker can read room media');
+  perform pg_temp.require(not exists(select from storage.objects where bucket_id='room-photos' and name=path),'direct SELECT does not authorize photo');
+  perform set_config('storage.operation','storage.object.sign',true);
+  perform pg_temp.require(not exists(select from storage.objects where bucket_id='room-photos' and name=path),'signed URL operation denied');
+  perform set_config('storage.operation','storage.object.get_authenticated',true);
   perform pg_temp.require(exists(select from storage.objects where bucket_id='room-photos' and name=path),'photo select policy');
   perform pg_temp.require(not flatly.can_upload_photo(a,a::text||'/test.jpg'),'seeker cannot upload');
 
   result:=public.browse('discover');
-  perform pg_temp.require(jsonb_array_length(result)=1 and result->0->'fit'->>'score'='100','eligible discovery and matching');
+  perform pg_temp.require(jsonb_array_length(result)=1 and result->0->'fit'->>'band'='aligned'
+    and result->0->'fit'->'score'='null'::jsonb and result->0->'fit'->>'coverage'='0','eligible discovery and matching');
   perform pg_temp.require(not (result::text like '%Smoking indoors%'),'private habit suppressed');
   perform pg_temp.require(public.browse('discover',0,array['Aundh'])='[]'::jsonb,'discovery filters before paging');
   perform public.act_on_candidate(room_id,'save');
   perform pg_temp.require(jsonb_array_length(public.browse('saved'))=1,'saved candidate');
+  -- Add a second host to verify private edits cannot reorder results.
+  perform set_config('request.jwt.claim.sub',b::text,true);
+  result:=public.my_listing();
+  perform set_config('request.jwt.claim.sub',c::text,true);
+  perform public.save_profile(jsonb_set(profile_b,'{name}','"Other host"'));
+  perform public.save_listing(result||'{"title":"Second room","photos":[]}'::jsonb);
+  perform set_config('request.jwt.claim.sub',a::text,true);
+  baseline:=public.browse('discover');
+  perform pg_temp.require(jsonb_array_length(baseline)=2,'two rooms for ranking check');
+  detail:=public.candidate(room_id);
+  perform set_config('request.jwt.claim.sub',b::text,true);
+  perform public.save_profile(jsonb_set(profile_b,'{answers,smoke}', '{"habit":"Allowed","wants":"Allowed","importance":"essential","share":false}'));
+  perform set_config('request.jwt.claim.sub',a::text,true);
+  perform pg_temp.require(public.browse('discover')=baseline and public.candidate(room_id)=detail,
+    'private hard-answer edit changes neither discovery nor candidate projection');
+  perform pg_temp.require(jsonb_array_length(public.browse('saved'))=1 and flatly.can_read_photo(a,path),
+    'saved and photo eligibility are independent of private questionnaire data');
+  begin
+    perform public.act_on_candidate(room_id,'interest');
+    raise exception 'Private dealbreaker was bypassed';
+  exception when raise_exception then
+    if sqlerrm<>'Interest unavailable for this result' then raise; end if;
+  end;
+  perform pg_temp.require(public.list_interests()='[]'::jsonb,'no request on rejected eligibility');
+  perform set_config('request.jwt.claim.sub',b::text,true);
+  perform public.save_profile(profile_b);
+  perform set_config('request.jwt.claim.sub',a::text,true);
+  perform public.save_profile(jsonb_set(profile_a,'{answers}',(
+    select jsonb_object_agg(id, answer||'{"wants":"Any"}'::jsonb)
+    from jsonb_each(profile_a->'answers') as x(id,answer))));
+  perform pg_temp.require(public.candidate(room_id)->'fit'->'band'='null'::jsonb,'flexible defaults do not count as evidence');
+  perform public.save_profile(profile_a);
   perform public.act_on_candidate(room_id,'interest');
   perform public.act_on_candidate(room_id,'interest');
   perform pg_temp.require(jsonb_array_length(public.list_interests())=1,'duplicate interest prevented');
@@ -95,6 +142,15 @@ begin
   perform pg_temp.denied(format('select public.read_messages(%L)',connection));
 
   perform set_config('request.jwt.claim.sub',b::text,true);
+  perform public.save_profile(jsonb_set(profile_b,'{answers,smoke}', '{"habit":"Allowed","wants":"Allowed","importance":"essential","share":false}'));
+  begin
+    perform public.decide_interest(connection,true);
+    raise exception 'Private dealbreaker was bypassed at acceptance';
+  exception when raise_exception then
+    if sqlerrm<>'Interest unavailable for this result' then raise; end if;
+  end;
+  perform pg_temp.require(public.list_interests()->0->>'status'='pending','consent remains pending on rejection');
+  perform public.save_profile(profile_b);
   perform public.decide_interest(connection,true);
   perform public.send_message(connection,'Hello from the host');
   perform pg_temp.require(jsonb_array_length(public.read_messages(connection))=1,'accepted participant can read');
@@ -112,6 +168,8 @@ begin
   perform pg_temp.require(not (public.list_interests()->0->>'unread')::boolean,'reading clears unread');
   perform public.submit_report(b,room_id,'Misleading listing','Fixture report');
   perform pg_temp.denied('select * from flatly.reports');
+  perform pg_temp.denied('select public.moderation_queue()');
+  perform pg_temp.denied(format('select public.review_report(%L,''suspend'',''fake'')',connection));
   perform public.block_person(b);
   perform pg_temp.require(public.list_interests()='[]'::jsonb and not flatly.can_read_photo(a,path),'block hides connections and photo');
   perform pg_temp.denied(format('select public.send_message(%L,''after block'')',connection));
@@ -120,7 +178,11 @@ begin
   perform pg_temp.denied(format('select public.read_messages(%L)',connection));
   reset role;
   select id into report_id from flatly.reports where reporter=a;
-  perform flatly.moderate(report_id,'suspend','integration test');
+  set local role service_role;
+  perform pg_temp.require(public.moderation_queue()->0->>'id'=report_id::text,'service role has report queue');
+  perform public.review_report(report_id,'suspend','integration test');
+  perform pg_temp.require(public.moderation_queue()='[]','review closes report');
+  reset role;
   perform pg_temp.require(not flatly.active(b),'suspension effective');
   set local role authenticated;
   perform pg_temp.denied('select public.my_listing()');
@@ -134,6 +196,8 @@ begin
   perform pg_temp.require(not exists(select from flatly.messages where interest=connection),'messages deleted');
   set local role service_role;
   perform pg_temp.require(public.deletion_queue()=jsonb_build_array(b),'operator sees queued Auth cleanup');
+  perform public.defer_deletion(b);
+  perform pg_temp.require(public.deletion_queue()='[]','failed purge yields to other entries');
   reset role;
 end $$;
 

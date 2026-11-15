@@ -26,6 +26,7 @@ import {
   c,
   styles,
 } from "../ui/kit";
+import { compatibilitySummary } from "./compatibility-summary";
 import { useAction, useLoad } from "../ui/remote";
 
 export function CandidatePhoto({
@@ -69,11 +70,7 @@ export function CandidatePhoto({
           }}
         >
           <Copy kind="label">
-            {item.fit.conflicts.length
-              ? "Needs a closer look"
-              : item.fit.score === null
-                ? "Limited profile"
-                : item.fit.score + "% compatibility"}
+            {compatibilitySummary(item.fit, isDemo).estimate}
           </Copy>
         </View>
       )}

@@ -11,7 +11,7 @@ export default function Auth() {
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [sent, setSent] = useState(false);
-  const { profile, reload } = useSession();
+  const { profile, reload, error: sessionError } = useSession();
   const action = useAction();
   if (profile)
     return <Redirect href={profile.complete ? "/discover" : "/onboarding"} />;
@@ -86,7 +86,9 @@ export default function Auth() {
           autoComplete="one-time-code"
         />
       )}
-      {!!action.error && <Notice error body={action.error} />}
+      {!!(action.error || sessionError) && (
+        <Notice error body={action.error || sessionError} />
+      )}
       <Button
         title={
           isDemo

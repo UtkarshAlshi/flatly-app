@@ -10,5 +10,6 @@ credentials.json
 android/
 ios/
 supabase/.temp/
+supabase/.branches/
 *.log
 .DS_Store

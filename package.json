@@ -12,6 +12,7 @@
     "expo-constants": "~57.0.24",
     "expo-font": "~57.0.4",
     "expo-image": "~57.0.5",
+    "expo-image-manipulator": "~57.0.22",
     "expo-image-picker": "~57.0.21",
     "expo-linking": "~57.0.14",
     "expo-router": "~57.0.31",
@@ -52,7 +53,8 @@
     "test": "tsx --test tests/*.test.ts",
     "verify": "npm run typecheck && npm run lint && npm run format:check && npm test",
     "postinstall": "node scripts/patch-router-decoder.mjs",
-    "test:db:isolated": "node scripts/test-database.mjs"
+    "test:db:isolated": "node scripts/test-database.mjs",
+    "test:supabase:local": "tsx scripts/test-local-supabase.ts"
   },
   "private": true,
   "engines": {

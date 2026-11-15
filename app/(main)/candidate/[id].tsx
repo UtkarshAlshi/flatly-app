@@ -122,8 +122,12 @@ export default function Candidate() {
             {summary.blocked
               ? "This result doesn’t meet the requirements for a match."
               : summary.hasEstimate
-                ? "Estimated from questionnaire answers. Comparisons show answers you both shared."
-                : "More answers from both people are needed."}
+                ? isDemo
+                  ? "Estimated from questionnaire answers. Comparisons show answers you both shared."
+                  : "Based on answers you both shared."
+                : isDemo
+                  ? "More answers from both people are needed."
+                  : "An estimate needs more mutually shared answers."}
           </Copy>
         </Card>
       </View>
