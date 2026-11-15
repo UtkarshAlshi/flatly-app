@@ -1,6 +1,6 @@
-import { useState } from "react";
-import { Pressable, View } from "react-native";
-import { useRouter } from "expo-router";
+import { useCallback, useState } from "react";
+import { BackHandler, Keyboard, Platform, Pressable, View } from "react-native";
+import { useFocusEffect, useRouter } from "expo-router";
 import { demoRoomAreas } from "../data/demo";
 import { isDemo } from "../data/live";
 import { api, useSession } from "../data/session";
@@ -27,6 +27,7 @@ import {
   Field,
   Header,
   Icon,
+  IconButton,
   Notice,
   Page,
   c,
@@ -59,6 +60,38 @@ function Preference({
   showTitle?: boolean;
 }) {
   const [sharing, setSharing] = useState(false);
+  const sharingLabel = value.share ? "Shared in comparisons" : "Private";
+  const sharingChoices = sharing && (
+    <Choices
+      values={["Private", "Share in comparisons"]}
+      current={value.share ? "Share in comparisons" : "Private"}
+      onSelect={(option) => onChange({ ...value, share: option !== "Private" })}
+    />
+  );
+  if (compact) {
+    return (
+      <View style={{ gap: 4 }}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={question.label + " sharing · " + sharingLabel}
+          accessibilityState={{ expanded: sharing }}
+          onPress={() => setSharing(!sharing)}
+          style={[styles.row, { minHeight: 48 }]}
+        >
+          <Copy kind="label" style={{ flex: 1 }}>
+            {question.label}
+          </Copy>
+          <Icon name={value.share ? "eye" : "lock"} size={16} />
+        </Pressable>
+        <Choices
+          values={question.choices}
+          current={value.habit}
+          onSelect={(habit) => onChange({ ...value, habit })}
+        />
+        {sharingChoices}
+      </View>
+    );
+  }
   return (
     <Card>
       {showTitle && <Copy kind="sub">{question.label}</Copy>}
@@ -68,58 +101,46 @@ function Preference({
         current={value.habit}
         onSelect={(habit) => onChange({ ...value, habit })}
       />
-      {!compact && (
-        <>
-          <Copy kind="label">What I expect from a flatmate</Copy>
-          <Choices
-            values={["Any", ...question.choices]}
-            current={value.wants}
-            onSelect={(wants) => onChange({ ...value, wants })}
-          />
-          <Copy kind="small">How important is that expectation?</Copy>
-          <Choices
-            values={["Flexible", "Important", "Non-negotiable"]}
-            current={
-              value.importance === "essential"
-                ? "Non-negotiable"
-                : value.importance === "important"
-                  ? "Important"
-                  : "Flexible"
-            }
-            onSelect={(option) =>
-              onChange({
-                ...value,
-                importance:
-                  option === "Non-negotiable"
-                    ? "essential"
-                    : option === "Important"
-                      ? "important"
-                      : "flexible",
-              })
-            }
-          />
-        </>
-      )}
+      <Copy kind="label">What I expect from a flatmate</Copy>
+      <Choices
+        values={["Any", ...question.choices]}
+        current={value.wants}
+        onSelect={(wants) => onChange({ ...value, wants })}
+      />
+      <Copy kind="small">How important is that expectation?</Copy>
+      <Choices
+        values={["Flexible", "Important", "Non-negotiable"]}
+        current={
+          value.importance === "essential"
+            ? "Non-negotiable"
+            : value.importance === "important"
+              ? "Important"
+              : "Flexible"
+        }
+        onSelect={(option) =>
+          onChange({
+            ...value,
+            importance:
+              option === "Non-negotiable"
+                ? "essential"
+                : option === "Important"
+                  ? "important"
+                  : "flexible",
+          })
+        }
+      />
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ expanded: sharing }}
         onPress={() => setSharing(!sharing)}
         style={[styles.row, { minHeight: 48 }]}
       >
-        <Copy kind="small">
-          Sharing · {value.share ? "Shared in comparisons" : "Private"}
+        <Copy kind="small" style={{ flex: 1 }}>
+          Sharing · {sharingLabel}
         </Copy>
         <Icon name={sharing ? "chevron-up" : "chevron-down"} size={16} />
       </Pressable>
-      {sharing && (
-        <Choices
-          values={["Private", "Share in comparisons"]}
-          current={value.share ? "Share in comparisons" : "Private"}
-          onSelect={(option) =>
-            onChange({ ...value, share: option !== "Private" })
-          }
-        />
-      )}
+      {sharingChoices}
     </Card>
   );
 }
@@ -131,11 +152,11 @@ const titles = [
   "What matters most?",
 ];
 const subtitles = [
-  "Pick the housing situation that fits you today.",
-  "Start with a few Pune neighbourhoods.",
-  "A few practical details make discovery more useful.",
-  "Tell us what you actually do at home.",
-  "Set expectations for the things you care about.",
+  undefined,
+  undefined,
+  undefined,
+  "Choose your usual habit for each topic. Use the lock icon to review sharing.",
+  "Optional. Set expectations now or refine them in Living preferences.",
 ];
 export function ProfileForm({
   initial,
@@ -160,6 +181,28 @@ export function ProfileForm({
   const [validation, setValidation] = useState("");
   const action = useAction();
   const onboarding = mode === "onboarding";
+  const previous = useCallback(() => {
+    Keyboard.dismiss();
+    go((current) => Math.max(0, current - 1));
+    setValidation("");
+  }, []);
+  useFocusEffect(
+    useCallback(() => {
+      if (Platform.OS !== "android" || !onboarding || step === 0) return;
+      const subscription = BackHandler.addEventListener(
+        "hardwareBackPress",
+        () => {
+          if (Keyboard.isVisible()) {
+            Keyboard.dismiss();
+            return true;
+          }
+          if (!action.busy) previous();
+          return true;
+        },
+      );
+      return () => subscription.remove();
+    }, [onboarding, step, previous, action.busy]),
+  );
   function patch<K extends keyof Profile>(key: K, next: Profile[K]) {
     set((p) => ({ ...p, [key]: next }));
     setValidation("");
@@ -170,14 +213,13 @@ export function ProfileForm({
   function validate(index: number) {
     if (index === 0 && (!value.adult || !value.name.trim()))
       return "Enter a display name and confirm you’re 18 or over.";
-    if (
-      index === 1 &&
-      (!value.localities.length ||
-        value.budget < 1000 ||
-        value.budget > 1000000 ||
-        value.deposit > 5000000)
-    )
-      return "Choose a locality and enter a monthly budget between ₹1,000 and ₹10,00,000.";
+    if (index === 1) {
+      if (!value.localities.length) return "Choose at least one locality.";
+      if (value.budget < 1000 || value.budget > 1000000)
+        return "Enter a monthly budget between ₹1,000 and ₹10,00,000.";
+      if (value.deposit > 5000000)
+        return "Enter a deposit limit of ₹50,00,000 or less.";
+    }
     if (
       index === 2 &&
       (!isDay(value.moveFrom) ||
@@ -217,6 +259,7 @@ export function ProfileForm({
         answers,
         complete: finishing ? true : initial.complete,
       });
+      Keyboard.dismiss();
       if (!finishing) go(step + 1);
       else if (!onboarding) router.back();
       else router.replace(value.role === "host" ? "/listing" : "/discover");
@@ -224,22 +267,22 @@ export function ProfileForm({
   }
   const housing = mode === "housing";
   const preference = mode === "preferences";
+  const footerError = validation || action.error;
   return (
     <Page
       key={step}
+      compact={onboarding}
       footer={
         <>
-          <Copy
-            kind="small"
-            accessibilityLiveRegion="polite"
-            style={
-              validation || action.error
-                ? { color: c.danger }
-                : { display: "none" }
-            }
-          >
-            {validation || action.error}
-          </Copy>
+          {!!footerError && (
+            <Copy
+              kind="small"
+              accessibilityLiveRegion="polite"
+              style={{ color: c.danger }}
+            >
+              {footerError}
+            </Copy>
+          )}
           <Button
             title={
               onboarding
@@ -253,19 +296,40 @@ export function ProfileForm({
             busy={action.busy}
             onPress={next}
           />
-          {onboarding && step > 0 && (
-            <Button
-              title="Previous step"
-              tone="plain"
-              onPress={() => {
-                go(step - 1);
-                setValidation("");
-              }}
-            />
-          )}
         </>
       }
     >
+      {onboarding && (
+        <View style={{ gap: 6 }}>
+          <View style={styles.row}>
+            <Copy kind="small" style={{ flex: 1 }}>
+              Step {step + 1} of 5{isDemo ? " · Demo" : ""}
+            </Copy>
+            {step > 0 && (
+              <IconButton
+                label="Previous step"
+                name="arrow-left"
+                onPress={previous}
+                disabled={action.busy}
+              />
+            )}
+          </View>
+          <View
+            accessibilityRole="progressbar"
+            accessibilityValue={{ min: 0, max: 5, now: step + 1 }}
+            style={{ height: 6, borderRadius: 8, backgroundColor: c.line }}
+          >
+            <View
+              style={{
+                width: ((step + 1) * 20 + "%") as `${number}%`,
+                height: 6,
+                borderRadius: 8,
+                backgroundColor: c.sage,
+              }}
+            />
+          </View>
+        </View>
+      )}
       <Header
         back={!onboarding}
         title={
@@ -283,70 +347,68 @@ export function ProfileForm({
               : undefined
         }
       />
-      {onboarding && (
-        <View style={{ gap: 8 }}>
-          <Copy kind="small">
-            Step {step + 1} of 5{isDemo ? " · Demo" : ""}
-          </Copy>
-          <View
-            accessibilityRole="progressbar"
-            accessibilityValue={{ min: 0, max: 5, now: step + 1 }}
-            style={{ height: 6, borderRadius: 8, backgroundColor: c.line }}
-          >
-            <View
-              style={{
-                width: ((step + 1) * 20 + "%") as `${number}%`,
-                height: 6,
-                borderRadius: 8,
-                backgroundColor: c.sage,
-              }}
-            />
-          </View>
-        </View>
-      )}
       {(housing || (onboarding && step === 0)) && (
         <>
           {housing && <Copy kind="sub">About you</Copy>}
           <Field
-            label="Display name"
+            label={onboarding ? "Display name (required)" : "Display name"}
             maxLength={40}
             value={value.name}
             onChangeText={(name) => patch("name", name)}
             placeholder="First name or nickname"
           />
           {housing && <Copy kind="sub">Housing goal</Copy>}
-          <Card
-            style={
-              value.role === "seeker"
-                ? { borderColor: c.ink, backgroundColor: c.soft }
-                : undefined
-            }
-          >
-            <Icon name="search" />
-            <Copy kind="sub">I’m looking for a room</Copy>
-            <Copy>Join an existing shared flat.</Copy>
-            <Button
-              title={value.role === "seeker" ? "Selected" : "Choose this"}
-              tone={value.role === "seeker" ? "lime" : "outline"}
-              onPress={() => patch("role", "seeker")}
-            />
-          </Card>
-          <Card
-            style={
-              value.role === "host"
-                ? { borderColor: c.ink, backgroundColor: c.soft }
-                : undefined
-            }
-          >
-            <Icon name="key" />
-            <Copy kind="sub">I have a room</Copy>
-            <Copy>Find someone to fill a vacancy.</Copy>
-            <Button
-              title={value.role === "host" ? "Selected" : "Choose this"}
-              tone={value.role === "host" ? "lime" : "outline"}
-              onPress={() => patch("role", "host")}
-            />
-          </Card>
+          {onboarding ? (
+            <>
+              <Copy kind="label">Housing goal (required)</Copy>
+              <Choices
+                values={["I’m looking for a room", "I have a room"]}
+                current={
+                  value.role === "seeker"
+                    ? "I’m looking for a room"
+                    : "I have a room"
+                }
+                onSelect={(option) =>
+                  patch("role", option === "I have a room" ? "host" : "seeker")
+                }
+              />
+            </>
+          ) : (
+            <>
+              <Card
+                style={
+                  value.role === "seeker"
+                    ? { borderColor: c.ink, backgroundColor: c.soft }
+                    : undefined
+                }
+              >
+                <Icon name="search" />
+                <Copy kind="sub">I’m looking for a room</Copy>
+                <Copy>Join an existing shared flat.</Copy>
+                <Button
+                  title={value.role === "seeker" ? "Selected" : "Choose this"}
+                  tone={value.role === "seeker" ? "lime" : "outline"}
+                  onPress={() => patch("role", "seeker")}
+                />
+              </Card>
+              <Card
+                style={
+                  value.role === "host"
+                    ? { borderColor: c.ink, backgroundColor: c.soft }
+                    : undefined
+                }
+              >
+                <Icon name="key" />
+                <Copy kind="sub">I have a room</Copy>
+                <Copy>Find someone to fill a vacancy.</Copy>
+                <Button
+                  title={value.role === "host" ? "Selected" : "Choose this"}
+                  tone={value.role === "host" ? "lime" : "outline"}
+                  onPress={() => patch("role", "host")}
+                />
+              </Card>
+            </>
+          )}
           <Choices
             values={["I’m 18 or over"]}
             current={value.adult ? "I’m 18 or over" : ""}
@@ -369,10 +431,14 @@ export function ProfileForm({
       {(housing || (onboarding && step === 1)) && (
         <>
           {housing && <Copy kind="sub">Location and budget</Copy>}
-          <Copy kind="label">Pune localities</Copy>
+          <Copy kind="label">
+            {onboarding
+              ? "Pune localities (choose at least one)"
+              : "Pune localities"}
+          </Copy>
           {isDemo && value.role === "seeker" && (
             <Notice
-              body={`The two fictional rooms are private rooms in ${demoRoomAreas.join(" and ")}. Select either area you’d consider to include it in your search.`}
+              body={`Demo rooms are in ${demoRoomAreas.join(" and ")}.`}
             />
           )}
           <Choices
@@ -396,7 +462,11 @@ export function ProfileForm({
             onChangeText={(text) => patch("budget", integer(text))}
           />
           <Field
-            label="Maximum deposit (₹)"
+            label={
+              onboarding
+                ? "Maximum deposit (₹, 0 for none)"
+                : "Maximum deposit (₹)"
+            }
             keyboardType="number-pad"
             value={String(value.deposit || "")}
             onChangeText={(text) => patch("deposit", integer(text))}
@@ -436,32 +506,59 @@ export function ProfileForm({
               }}
             />
           )}
-          <Copy kind="label">Furnishing</Copy>
-          <Choices
-            values={furnishing}
-            current={value.furnishing}
-            onSelect={(option) => patch("furnishing", option)}
-          />
-          <Field
-            label="Maximum household occupancy"
-            keyboardType="number-pad"
-            value={String(value.occupancy || "")}
-            onChangeText={(text) => patch("occupancy", integer(text))}
-          />
-          <Field
-            label="Expected stay (months)"
-            keyboardType="number-pad"
-            value={String(value.stay || "")}
-            onChangeText={(text) => patch("stay", integer(text))}
-          />
-          <Copy kind="label">Required amenities</Copy>
-          <Choices
-            values={amenities}
-            current={value.amenities}
-            onSelect={(option) =>
-              patch("amenities", toggle(value.amenities, option))
-            }
-          />
+          {onboarding && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ expanded: openQuestion === "room-options" }}
+              onPress={() =>
+                setOpenQuestion(
+                  openQuestion === "room-options" ? undefined : "room-options",
+                )
+              }
+              style={[styles.row, { minHeight: 48 }]}
+            >
+              <Copy kind="label" style={{ flexShrink: 1 }}>
+                More room requirements
+              </Copy>
+              <Icon
+                name={
+                  openQuestion === "room-options"
+                    ? "chevron-up"
+                    : "chevron-down"
+                }
+              />
+            </Pressable>
+          )}
+          {(housing || openQuestion === "room-options") && (
+            <>
+              <Copy kind="label">Furnishing</Copy>
+              <Choices
+                values={furnishing}
+                current={value.furnishing}
+                onSelect={(option) => patch("furnishing", option)}
+              />
+              <Field
+                label="Maximum household occupancy"
+                keyboardType="number-pad"
+                value={String(value.occupancy || "")}
+                onChangeText={(text) => patch("occupancy", integer(text))}
+              />
+              <Field
+                label="Expected stay (months)"
+                keyboardType="number-pad"
+                value={String(value.stay || "")}
+                onChangeText={(text) => patch("stay", integer(text))}
+              />
+              <Copy kind="label">Required amenities</Copy>
+              <Choices
+                values={amenities}
+                current={value.amenities}
+                onSelect={(option) =>
+                  patch("amenities", toggle(value.amenities, option))
+                }
+              />
+            </>
+          )}
           {housing && (
             <Field
               label="About you (visible to eligible people)"
@@ -474,8 +571,8 @@ export function ProfileForm({
         </>
       )}
       {onboarding && step === 3 && (
-        <>
-          <Notice body="Choose what you usually do. Answers are private by default. Open Sharing on any topic to opt in." />
+        <Card>
+          <Copy kind="small">Answers are private by default.</Copy>
           {essentials.map((q) => (
             <Preference
               key={q.id}
@@ -485,20 +582,38 @@ export function ProfileForm({
               onChange={(next) => answer(q, next)}
             />
           ))}
-        </>
+        </Card>
       )}
       {onboarding && step === 4 && (
         <>
           {essentials
             .filter((q) => ["smoke", "guests"].includes(q.id))
-            .map((q) => (
-              <Preference
-                key={q.id}
-                question={q}
-                value={value.answers[q.id]}
-                onChange={(next) => answer(q, next)}
-              />
-            ))}
+            .map((q) => {
+              const expanded = openQuestion === q.id;
+              return (
+                <View key={q.id} style={{ gap: 8 }}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded }}
+                    onPress={() => setOpenQuestion(expanded ? undefined : q.id)}
+                    style={[styles.row, { minHeight: 48 }]}
+                  >
+                    <Copy kind="label" style={{ flex: 1 }}>
+                      {q.label}
+                    </Copy>
+                    <Icon name={expanded ? "chevron-up" : "chevron-down"} />
+                  </Pressable>
+                  {expanded && (
+                    <Preference
+                      question={q}
+                      value={value.answers[q.id]}
+                      showTitle={false}
+                      onChange={(next) => answer(q, next)}
+                    />
+                  )}
+                </View>
+              );
+            })}
           <Field
             label="A little about you (optional, visible to eligible people)"
             multiline
