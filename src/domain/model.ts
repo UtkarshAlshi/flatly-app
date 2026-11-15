@@ -70,6 +70,7 @@ export type Comparison = {
 export type Fit = {
   score: number | null;
   coverage: number;
+  band?: "aligned" | "mixed" | "different" | null;
   conflicts: string[];
   details: Comparison[];
 };

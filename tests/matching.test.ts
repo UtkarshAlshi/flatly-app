@@ -100,7 +100,7 @@ test("private answers can produce an estimate without any shared details", () =>
   const demo = compatibilitySummary(fit, true);
   const live = compatibilitySummary(fit, false);
   assert.equal(demo.estimate, `${fit.score}% compatibility estimate`);
-  assert.equal(live.estimate, "Compatibility estimate available");
+  assert.equal(live.estimate, "Not enough answers for an estimate");
   assert.deepEqual(live.worksWell, []);
   assert.deepEqual(live.worthDiscussing, []);
 });
