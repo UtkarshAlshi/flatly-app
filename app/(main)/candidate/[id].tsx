@@ -54,6 +54,7 @@ export default function Candidate() {
   const hasSharedDetails = item.fit.details.length > 0;
   return (
     <Page
+      compact
       footer={
         <>
           {!!action.error && <Notice error body={action.error} />}
@@ -110,18 +111,19 @@ export default function Candidate() {
       </Card>
       <View style={{ gap: 12 }}>
         <Header title="The vibe check" />
-        <Card style={{ backgroundColor: c.soft }}>
+        <Card style={{ backgroundColor: c.soft, padding: 12, gap: 6 }}>
           <View style={[styles.wrap, { gap: 8 }]}>
             <Icon name={summary.blocked ? "info" : "bar-chart-2"} />
-            <Copy kind="label">Overall compatibility</Copy>
+            <Copy kind="label" style={{ flexShrink: 1 }}>
+              {summary.estimate}
+            </Copy>
           </View>
-          <Copy kind="sub">{summary.estimate}</Copy>
-          <Copy>
+          <Copy kind="small">
             {summary.blocked
               ? "This result doesn’t meet the requirements for a match."
               : summary.hasEstimate
-                ? "Flatly uses questionnaire answers to calculate the estimate. Only answers you both chose to share can appear below."
-                : "Flatly needs more questionnaire answers from both people to calculate an estimate."}
+                ? "Estimated from questionnaire answers. Comparisons show answers you both shared."
+                : "More answers from both people are needed."}
           </Copy>
         </Card>
       </View>
@@ -133,7 +135,7 @@ export default function Candidate() {
                 {title}
               </Copy>
               {details.map((detail) => (
-                <Card key={detail.label}>
+                <Card key={detail.label} style={{ padding: 12, gap: 6 }}>
                   <View style={styles.wrap}>
                     <Copy kind="label">{detail.label}</Copy>
                     <Chip label={detail.category} />
@@ -149,23 +151,15 @@ export default function Candidate() {
           ) : null,
         )
       ) : (
-        <Card>
-          <View
-            style={{
-              width: 40,
-              height: 40,
-              borderRadius: 12,
-              backgroundColor: c.soft,
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <Icon name="message-circle" />
+        <Card style={{ padding: 12, gap: 8 }}>
+          <View style={[styles.wrap, { gap: 6 }]}>
+            <Icon name="message-circle" size={18} />
+            <Copy kind="label" style={{ flexShrink: 1 }}>
+              No shared lifestyle details yet
+            </Copy>
           </View>
-          <Copy kind="sub">No shared lifestyle details yet</Copy>
-          <Copy>
-            A topic appears here when you both choose to share your answer. You
-            can review your own sharing choices in Living preferences.
+          <Copy kind="small">
+            A topic appears when you both choose to share your answer.
           </Copy>
           <Button
             title="Review my sharing choices"

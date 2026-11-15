@@ -12,6 +12,7 @@ export default function TabLayout() {
     <Tabs
       screenOptions={{
         headerShown: false,
+        tabBarHideOnKeyboard: true,
         tabBarActiveTintColor: c.ink,
         tabBarInactiveTintColor: c.muted,
         tabBarLabelPosition: Platform.OS === "web" ? "below-icon" : undefined,

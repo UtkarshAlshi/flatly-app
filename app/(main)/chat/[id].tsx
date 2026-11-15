@@ -1,6 +1,12 @@
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useState } from "react";
-import { RefreshControl, View } from "react-native";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  Platform,
+  RefreshControl,
+  ScrollView,
+  TextInput,
+  View,
+} from "react-native";
 import { isDemo } from "../../../src/data/live";
 import { api } from "../../../src/data/session";
 import { starters, type Message } from "../../../src/domain/model";
@@ -8,12 +14,12 @@ import {
   Button,
   Choices,
   Copy,
-  Field,
   Header,
   IconButton,
   Notice,
   Page,
   c,
+  styles,
 } from "../../../src/ui/kit";
 import { useAction, useLoad } from "../../../src/ui/remote";
 export default function Chat() {
@@ -28,6 +34,11 @@ export default function Chat() {
   const [done, setDone] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
   const action = useAction();
+  const scroll = useRef<ScrollView>(null);
+  const followLatest = useRef(true);
+  const scrollToLatest = useCallback(() => {
+    if (followLatest.current) scroll.current?.scrollToEnd({ animated: false });
+  }, []);
   const fetchLatest = useCallback(async () => {
     try {
       const next = await api.messages(id);
@@ -51,8 +62,31 @@ export default function Chat() {
   const all = unavailable
     ? []
     : [...older.filter((x) => !latest.some((y) => y.id === x.id)), ...latest];
+  const latestId = latest.at(-1)?.id;
+  useEffect(() => {
+    if (!latestId) return;
+    const frame = requestAnimationFrame(scrollToLatest);
+    return () => cancelAnimationFrame(frame);
+  }, [latestId, scrollToLatest]);
+
   return (
     <Page
+      compact
+      scrollRef={scroll}
+      scrollProps={{
+        scrollEventThrottle: 16,
+        onScroll: ({
+          nativeEvent: { contentOffset, contentSize, layoutMeasurement },
+        }) => {
+          followLatest.current =
+            contentSize.height - layoutMeasurement.height - contentOffset.y <
+            64;
+        },
+        onContentSizeChange: scrollToLatest,
+        onLayout: scrollToLatest,
+        maintainVisibleContentPosition:
+          Platform.OS === "web" ? undefined : { minIndexForVisible: 0 },
+      }}
       refresh={
         <RefreshControl
           refreshing={load.busy && !load.value}
@@ -60,31 +94,43 @@ export default function Chat() {
         />
       }
       footer={
-        <>
-          <Field
-            label="Message"
+        <View style={[styles.row, { alignItems: "flex-end" }]}>
+          <TextInput
+            accessibilityLabel="Message"
+            placeholder="Message"
+            placeholderTextColor={c.muted}
             value={draft}
             onChangeText={set}
             editable={!unavailable}
             maxLength={2000}
             multiline
-            style={{ minHeight: 56, maxHeight: 120 }}
+            style={[
+              styles.input,
+              {
+                flex: 1,
+                minWidth: 0,
+                minHeight: 48,
+                maxHeight: 88,
+                paddingVertical: 8,
+              },
+            ]}
           />
-          <Button
-            title="Send message"
+          <IconButton
+            label="Send message"
             tone="lime"
-            icon="send"
+            name="send"
             disabled={!draft.trim() || unavailable}
             busy={action.busy}
             onPress={() =>
               void action.run(async () => {
                 await api.send(id, draft);
-                set("");
+                set((current) => (current === draft ? "" : current));
+                followLatest.current = true;
                 await load.refresh();
               })
             }
           />
-        </>
+        </View>
       }
     >
       <Header
@@ -125,7 +171,8 @@ export default function Chat() {
           onPress={() =>
             void action.run(async () => {
               const batch = await api.messages(id, all[0]?.cursor);
-              setOlder([...batch, ...older]);
+              if (batch.length) followLatest.current = false;
+              setOlder((current) => [...batch, ...current]);
               setDone(batch.length < 30);
             })
           }

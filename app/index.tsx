@@ -1,16 +1,17 @@
 import { Redirect, useRouter } from "expo-router";
-import { Image, View } from "react-native";
+import { Image, View, useWindowDimensions } from "react-native";
 import { isDemo } from "../src/data/live";
 import { useSession } from "../src/data/session";
 import { images } from "../src/data/visuals";
 import { Button, Copy, Icon, Notice, Page, c, styles } from "../src/ui/kit";
 export default function Welcome() {
+  const { width } = useWindowDimensions();
   const router = useRouter();
   const { profile, loading, error, reload } = useSession();
   if (profile)
     return <Redirect href={profile.complete ? "/discover" : "/onboarding"} />;
   return (
-    <Page>
+    <Page compact>
       <View style={[styles.row, { paddingTop: 5 }]}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
           <View
@@ -28,7 +29,7 @@ export default function Welcome() {
         style={{
           borderRadius: 24,
           overflow: "hidden",
-          height: 244,
+          height: Math.min(244, Math.max(148, (width - 40) * 0.52)),
           backgroundColor: c.soft,
         }}
       >
@@ -43,6 +44,7 @@ export default function Welcome() {
             position: "absolute",
             bottom: 12,
             left: 12,
+            maxWidth: "90%",
             borderRadius: 20,
             paddingHorizontal: 10,
             paddingVertical: 6,
@@ -57,7 +59,7 @@ export default function Welcome() {
       <View style={{ gap: 12 }}>
         <Copy kind="hero" accessibilityRole="header">
           Your next flatmate should pass the{" "}
-          <Copy kind="hero" style={{ color: "#476244" }}>
+          <Copy kind="inherit" style={{ color: "#476244" }}>
             vibe check.
           </Copy>
         </Copy>

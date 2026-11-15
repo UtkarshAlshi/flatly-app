@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -9,14 +9,19 @@ import {
   Text,
   TextInput,
   View,
+  useWindowDimensions,
   type TextInputProps,
   type TextProps,
   type ColorValue,
   type ScrollViewProps,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
 import Feather from "@expo/vector-icons/Feather";
 import { useRouter } from "expo-router";
+import { headingMetrics, type HeadingKind } from "./typography";
 export const c = {
   canvas: "#F6F2E9",
   ink: "#202724",
@@ -34,9 +39,30 @@ export function Copy({
   style,
   ...props
 }: TextProps & {
-  kind?: "hero" | "title" | "sub" | "body" | "small" | "label";
+  kind?: HeadingKind | "body" | "small" | "label" | "inherit";
 }) {
+  if (kind === "hero" || kind === "title" || kind === "sub") {
+    return <HeadingText {...props} kind={kind} style={style} />;
+  }
+  if (kind === "inherit") return <Text {...props} style={style} />;
   return <Text {...props} style={[styles.copy, styles[kind], style]} />;
+}
+
+function HeadingText({
+  kind,
+  style,
+  ...props
+}: TextProps & { kind: HeadingKind }) {
+  const { width, fontScale } = useWindowDimensions();
+  const { left, right } = useSafeAreaInsets();
+  const metrics = headingMetrics(
+    kind,
+    Math.min(pageWidth, width - left - right),
+    props.allowFontScaling === false ? 1 : fontScale,
+  );
+  return (
+    <Text {...props} style={[styles.copy, styles[kind], metrics, style]} />
+  );
 }
 export function Icon({
   name,
@@ -91,7 +117,10 @@ export function Button({
       ) : icon ? (
         <Icon name={icon} color={foreground} />
       ) : null}
-      <Copy kind="label" style={{ color: foreground, textAlign: "center" }}>
+      <Copy
+        kind="label"
+        style={{ color: foreground, textAlign: "center", flexShrink: 1 }}
+      >
         {title}
       </Copy>
     </Pressable>
@@ -101,19 +130,31 @@ export function IconButton({
   label,
   name,
   onPress,
+  disabled,
+  busy,
+  tone = "outline",
 }: {
   label: string;
   name: React.ComponentProps<typeof Icon>["name"];
   onPress: () => void;
+  disabled?: boolean;
+  busy?: boolean;
+  tone?: "outline" | "lime";
 }) {
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
+      accessibilityState={{ disabled: disabled || busy, busy }}
+      disabled={disabled || busy}
       onPress={onPress}
-      style={({ pressed }) => [styles.iconButton, pressed && { opacity: 0.65 }]}
+      style={({ pressed }) => [
+        styles.iconButton,
+        tone === "lime" && { backgroundColor: c.lime },
+        (pressed || disabled || busy) && { opacity: 0.65 },
+      ]}
     >
-      <Icon name={name} />
+      {busy ? <ActivityIndicator color={c.ink} /> : <Icon name={name} />}
     </Pressable>
   );
 }
@@ -194,11 +235,24 @@ export function Page({
   tab = false,
   refresh,
   footer,
+  compact = false,
+  scrollRef,
+  scrollProps,
 }: {
   children: ReactNode;
   tab?: boolean;
   refresh?: ScrollViewProps["refreshControl"];
   footer?: ReactNode;
+  compact?: boolean;
+  scrollRef?: Ref<ScrollView>;
+  scrollProps?: Pick<
+    ScrollViewProps,
+    | "onScroll"
+    | "scrollEventThrottle"
+    | "onLayout"
+    | "onContentSizeChange"
+    | "maintainVisibleContentPosition"
+  >;
 }) {
   return (
     <SafeAreaView
@@ -208,18 +262,27 @@ export function Page({
       style={styles.safe}
     >
       <KeyboardAvoidingView
-        style={{ flex: 1 }}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        style={styles.pageBody}
+        behavior={Platform.OS === "web" ? undefined : "padding"}
       >
         <ScrollView
+          {...scrollProps}
+          ref={scrollRef}
           style={styles.pageBody}
           keyboardShouldPersistTaps="handled"
-          contentContainerStyle={styles.scroll}
+          contentContainerStyle={[
+            styles.scroll,
+            compact && styles.compactScroll,
+          ]}
           refreshControl={refresh}
         >
           {children}
         </ScrollView>
-        {footer ? <View style={styles.footer}>{footer}</View> : null}
+        {footer ? (
+          <View style={[styles.footer, compact && styles.compactFooter]}>
+            {footer}
+          </View>
+        ) : null}
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
@@ -301,6 +364,7 @@ export const styles = StyleSheet.create({
     alignSelf: "center",
     flexGrow: 1,
   },
+  compactScroll: { paddingTop: 12, paddingBottom: 16, gap: 12 },
   footer: {
     flexShrink: 0,
     width: "100%",
@@ -311,23 +375,19 @@ export const styles = StyleSheet.create({
     gap: 8,
     backgroundColor: c.canvas,
   },
+  compactFooter: { paddingBottom: 8 },
   copy: { color: c.ink, fontFamily: "Inter", fontSize: 15, lineHeight: 23 },
   hero: {
     fontFamily: "JakartaExtra",
-    fontSize: 46,
-    lineHeight: 50,
-    letterSpacing: -2.8,
+    letterSpacing: -1.4,
   },
   title: {
     fontFamily: "JakartaExtra",
-    fontSize: 34,
-    lineHeight: 39,
-    letterSpacing: -1.6,
+    letterSpacing: -0.9,
   },
   sub: {
     fontFamily: "Jakarta",
-    fontSize: 21,
-    lineHeight: 28,
+
     letterSpacing: -0.5,
   },
   body: { color: c.muted },
@@ -363,6 +423,7 @@ export const styles = StyleSheet.create({
   iconButton: {
     height: 48,
     width: 48,
+    flexShrink: 0,
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 24,
@@ -371,7 +432,8 @@ export const styles = StyleSheet.create({
     borderColor: c.line,
   },
   chip: {
-    minHeight: 44,
+    minHeight: 48,
+    maxWidth: "100%",
     paddingHorizontal: 11,
     justifyContent: "center",
     borderRadius: 18,
