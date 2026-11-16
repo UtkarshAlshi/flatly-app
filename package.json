@@ -54,7 +54,8 @@
     "verify": "npm run typecheck && npm run lint && npm run format:check && npm test",
     "postinstall": "node scripts/patch-router-decoder.mjs",
     "test:db:isolated": "node scripts/test-database.mjs",
-    "test:supabase:local": "tsx scripts/test-local-supabase.ts"
+    "test:supabase:local": "tsx scripts/test-local-supabase.ts",
+    "test:supabase:hosted": "tsx scripts/test-hosted-supabase.ts"
   },
   "private": true,
   "engines": {

@@ -17,6 +17,10 @@
         }
       ]
     ],
+    "ios": {
+      "bundleIdentifier": "app.flatly.mobile",
+      "supportsTablet": false
+    },
     "android": {
       "package": "app.flatly.mobile",
       "softwareKeyboardLayoutMode": "resize"

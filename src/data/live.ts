@@ -12,6 +12,8 @@ import {
   type Profile,
 } from "../domain/model";
 
+import { authFailure, rpcFailure } from "./live-errors";
+
 const url = process.env.EXPO_PUBLIC_SUPABASE_URL;
 const key = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 export const mode = process.env.EXPO_PUBLIC_FLATLY_MODE;
@@ -81,13 +83,13 @@ async function rpc<T>(
   name: string,
   args: Record<string, unknown> = {},
 ): Promise<T> {
-  const { data, error } = await client().rpc(name, args);
-  if (error) throw Error(error.message);
+  const { data, error, status } = await client().rpc(name, args);
+  if (error) throw rpcFailure(error, status);
   return data as T;
 }
 export async function getSession(): Promise<Session | null> {
   const { data, error } = await client().auth.getSession();
-  if (error) throw Error(error.message);
+  if (error) throw authFailure(error);
   return data.session;
 }
 export async function downloadPhoto(path: string): Promise<string | undefined> {
@@ -150,7 +152,10 @@ export async function photo(uri: string) {
       upsert: false,
       cacheControl: "0",
     });
-  if (error) throw Error(error.message);
+  if (error)
+    throw Error(
+      "Couldn’t upload the room photo. Check your connection and try again.",
+    );
   return path;
 }
 export const live = {
@@ -213,7 +218,8 @@ export const live = {
   },
   async signOut() {
     const { error } = await client().auth.signOut();
-    if (error) throw Error(error.message);
+    if (error)
+      throw Error("Couldn’t sign out. Check your connection and try again.");
   },
   async deleteAccount() {
     await rpc("request_deletion");

@@ -152,6 +152,18 @@ begin
   perform pg_temp.require(public.list_interests()->0->>'status'='pending','consent remains pending on rejection');
   perform public.save_profile(profile_b);
   perform public.decide_interest(connection,true);
+  perform public.save_profile(jsonb_set(profile_b,'{answers,smoke}', '{"habit":"Allowed","wants":"Allowed","importance":"essential","share":false}'));
+  begin
+    perform public.decide_interest(connection,true);
+    raise exception 'Replayed acceptance unexpectedly succeeded';
+  exception when raise_exception then
+    if sqlerrm<>'This request was already answered' then raise; end if;
+  end;
+  perform set_config('request.jwt.claim.sub',a::text,true);
+  perform public.act_on_candidate(room_id,'interest');
+  perform pg_temp.require(public.list_interests()->0->>'status'='accepted','sender replay preserves accepted consent despite changed private answers');
+  perform set_config('request.jwt.claim.sub',b::text,true);
+  perform public.save_profile(profile_b);
   perform public.send_message(connection,'Hello from the host');
   perform pg_temp.require(jsonb_array_length(public.read_messages(connection))=1,'accepted participant can read');
   for i in 1..14 loop perform public.send_message(connection,'A follow-up'); end loop;
