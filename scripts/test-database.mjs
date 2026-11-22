@@ -15,12 +15,18 @@ try {
     create schema extensions;
     create table auth.users(id uuid primary key,email text);
     create function auth.uid() returns uuid language sql stable as $$
-      select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid
+      select coalesce(
+        nullif(current_setting('request.jwt.claim.sub',true),''),
+        nullif(current_setting('request.jwt.claims',true),'')::jsonb->>'sub'
+      )::uuid
     $$;
     create table storage.buckets(id text primary key,name text,public boolean,file_size_limit int,allowed_mime_types text[]);
     create table storage.objects(id uuid primary key default gen_random_uuid(),bucket_id text references storage.buckets,name text);
     create function storage.allow_only_operation(operation text) returns boolean language sql stable as $$
       select operation=nullif(regexp_replace(current_setting('storage.operation',true),'^storage[.]',''),'')
+    $$;
+    create function storage.allow_any_operation(operations text[]) returns boolean language sql stable as $$
+      select nullif(regexp_replace(current_setting('storage.operation',true),'^storage[.]',''),'')=any(operations)
     $$;
     alter table storage.objects enable row level security;
     grant usage on schema storage,auth to authenticated;
