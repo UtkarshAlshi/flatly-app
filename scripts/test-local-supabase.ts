@@ -7,13 +7,12 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import {
   day,
   newListing,
-  newProfile,
   type Candidate,
   type Interest,
   type Message,
   type Profile,
 } from "../src/domain/model";
-import { essentials } from "../src/domain/questions";
+import { fixtureProfile } from "./staging-fixtures";
 
 const url = process.env.FLATLY_SUPABASE_URL ?? "http://127.0.0.1:54321";
 const mail = process.env.FLATLY_MAILPIT_URL ?? "http://127.0.0.1:54324";
@@ -84,29 +83,6 @@ async function login(role: string) {
   throw Error("No OTP received by Mailpit.");
 }
 
-function profile(name: string, role: Profile["role"], budget = 20000): Profile {
-  return {
-    ...newProfile(),
-    name,
-    role,
-    budget,
-    adult: true,
-    complete: true,
-    localities: ["Baner"],
-    answers: Object.fromEntries(
-      essentials.map((q) => [
-        q.id,
-        {
-          habit: q.choices[0],
-          wants: q.choices[0],
-          importance: "flexible",
-          share: q.id !== "smoke",
-        },
-      ]),
-    ),
-  };
-}
-
 async function runVerification() {
   assert.deepEqual(
     await rpc(admin, "deletion_queue"),
@@ -119,11 +95,13 @@ async function runVerification() {
   const anonymous = makeClient();
   assert.ok((await anonymous.rpc("browse", { mode: "discover" })).error);
   await rpc(seeker.client, "save_profile", {
-    value: profile("QA seeker", "seeker"),
+    value: fixtureProfile("QA seeker", "seeker"),
   });
-  await rpc(host.client, "save_profile", { value: profile("QA host", "host") });
+  await rpc(host.client, "save_profile", {
+    value: fixtureProfile("QA host", "host"),
+  });
   await rpc(unrelated.client, "save_profile", {
-    value: profile("QA unrelated", "seeker", 1000),
+    value: fixtureProfile("QA unrelated", "seeker", 1000),
   });
   const refresh = value(await seeker.client.auth.refreshSession(), "refresh");
   assert.equal(refresh.session?.user.id, seeker.id);

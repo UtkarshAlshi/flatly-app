@@ -1,6 +1,10 @@
 import "react-native-url-polyfill/auto";
 import { createClient, processLock, type Session } from "@supabase/supabase-js";
-import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
+import {
+  ImageManipulator,
+  SaveFormat,
+  type ImageRef,
+} from "expo-image-manipulator";
 import * as SecureStore from "expo-secure-store";
 import { AppState, Platform } from "react-native";
 import {
@@ -11,6 +15,15 @@ import {
   type Message,
   type Profile,
 } from "../domain/model";
+
+import { authFailure, rpcFailure } from "./live-errors";
+import { TrustedPhotoUploadError, uploadTrustedPhoto } from "./photo-upload";
+import {
+  photoPreparationMessage,
+  prepareTrustedPhoto,
+  type PhotoPreparationProcessor,
+} from "./photo-preparation";
+import { newPrivatePhotoNonce, privatePhotoUrl } from "./private-photo";
 
 const url = process.env.EXPO_PUBLIC_SUPABASE_URL;
 const key = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
@@ -81,25 +94,27 @@ async function rpc<T>(
   name: string,
   args: Record<string, unknown> = {},
 ): Promise<T> {
-  const { data, error } = await client().rpc(name, args);
-  if (error) throw Error(error.message);
+  const { data, error, status } = await client().rpc(name, args);
+  if (error) throw rpcFailure(error, status);
   return data as T;
 }
 export async function getSession(): Promise<Session | null> {
   const { data, error } = await client().auth.getSession();
-  if (error) throw Error(error.message);
+  if (error) throw authFailure(error);
   return data.session;
 }
 export async function downloadPhoto(path: string): Promise<string | undefined> {
   const session = await getSession();
   if (!url || !key || !session) return undefined;
-  const object = path.split("/").map(encodeURIComponent).join("/");
   const response = await fetch(
-    url.replace(/\/$/, "") +
-      "/storage/v1/object/authenticated/room-photos/" +
-      object,
+    privatePhotoUrl(url, path, newPrivatePhotoNonce()),
     {
-      headers: { Authorization: "Bearer " + session.access_token, apikey: key },
+      headers: {
+        Authorization: "Bearer " + session.access_token,
+        apikey: key,
+        "Cache-Control": "no-cache, no-store, max-age=0",
+        Pragma: "no-cache",
+      },
       cache: "no-store",
     },
   );
@@ -127,31 +142,64 @@ async function withPhoto(item: Candidate): Promise<Candidate> {
   };
 }
 export async function photo(uri: string) {
-  const uid = (await getSession())?.user.id;
-  if (!uid) throw Error("Sign in to upload photos.");
-  // Save decoded pixels as a new JPEG, rather than uploading the picker file.
-  const context = ImageManipulator.manipulate(uri);
-  const image = await context.renderAsync();
-  const sanitized = await image.saveAsync({
-    format: SaveFormat.JPEG,
-    compress: 0.8,
-  });
-  const response = await fetch(sanitized.uri);
-  if (!response.ok) throw Error("Could not prepare room photo.");
-  const blob = await response.arrayBuffer();
-  if (blob.byteLength > 5_000_000)
-    throw Error("Choose a photo smaller than 5 MB.");
-  const path =
-    uid + "/" + Date.now() + "-" + Math.random().toString(36).slice(2) + ".jpg";
-  const { error } = await client()
-    .storage.from("room-photos")
-    .upload(path, blob, {
-      contentType: "image/jpeg",
-      upsert: false,
-      cacheControl: "0",
+  let blob: ArrayBuffer;
+  try {
+    blob = await prepareTrustedPhoto(uri, nativePhotoProcessor);
+  } catch (error) {
+    throw Error(photoPreparationMessage(error));
+  }
+  // Image processing can take long enough for an old access token to expire.
+  // Obtain the current session only after the upload bytes are ready.
+  const session = await getSession();
+  if (!session || !url || !key) throw Error("Sign in to upload photos.");
+  try {
+    return await uploadTrustedPhoto({
+      baseUrl: url,
+      publishableKey: key,
+      accessToken: session.access_token,
+      authenticatedUserId: session.user.id,
+      bytes: blob,
     });
-  if (error) throw Error(error.message);
-  return path;
+  } catch (error) {
+    throw Error(photoUploadMessage(error));
+  }
+}
+
+const nativePhotoProcessor: PhotoPreparationProcessor<ImageRef> = {
+  // Rendering first applies the platform decoder's orientation before sizing.
+  load: async (uri) => ImageManipulator.manipulate(uri).renderAsync(),
+  async resize(image, dimensions) {
+    const context = ImageManipulator.manipulate(image);
+    context.resize(dimensions);
+    return context.renderAsync();
+  },
+  async encodeJpeg(image, quality) {
+    const sanitized = await image.saveAsync({
+      format: SaveFormat.JPEG,
+      compress: quality,
+    });
+    const response = await fetch(sanitized.uri);
+    if (!response.ok) throw Error("Prepared photo could not be read.");
+    return response.arrayBuffer();
+  },
+};
+
+export function photoUploadMessage(error: unknown): string {
+  if (error instanceof TrustedPhotoUploadError) {
+    if (error.failure === "unauthenticated")
+      return "Your session expired. Sign in and try the photo again.";
+    if (error.failure === "forbidden")
+      return "Only an active Host with a complete profile can upload room photos.";
+    if (error.failure === "invalid_image")
+      return "The photo couldn’t be processed safely. Choose a different JPEG, PNG, or WebP image.";
+    if (error.failure === "too_large")
+      return "Choose a photo smaller than 5 MB.";
+    if (error.failure === "quota")
+      return "This account has reached its room-photo limit.";
+    if (error.failure === "timeout")
+      return "The photo upload timed out. Check your connection and try again.";
+  }
+  return "Couldn’t upload the room photo. Check your connection and try again.";
 }
 export const live = {
   async profile() {
@@ -213,7 +261,8 @@ export const live = {
   },
   async signOut() {
     const { error } = await client().auth.signOut();
-    if (error) throw Error(error.message);
+    if (error)
+      throw Error("Couldn’t sign out. Check your connection and try again.");
   },
   async deleteAccount() {
     await rpc("request_deletion");

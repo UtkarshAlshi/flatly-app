@@ -3,6 +3,14 @@ import { Image, View } from "react-native";
 import { useRouter } from "expo-router";
 import * as Picker from "expo-image-picker";
 import { isDemo, photo, downloadPhoto } from "../../src/data/live";
+import {
+  addPhotoPath,
+  pendingPhotoPath,
+  photoPreviewUri,
+  removePhotoPath,
+  replacePhotoPath,
+  resolveListingPhotoUploads,
+} from "../../src/data/listing-photos";
 import { api, useSession } from "../../src/data/session";
 import { images } from "../../src/data/visuals";
 import {
@@ -30,6 +38,7 @@ function Editor({ initial }: { initial: Listing }) {
   const router = useRouter();
   const [value, set] = useState(initial);
   const [preview, setPreview] = useState<Record<string, string>>({});
+  const [photoNotice, setPhotoNotice] = useState("");
   const action = useAction();
   useEffect(() => {
     if (isDemo) return;
@@ -44,6 +53,11 @@ function Editor({ initial }: { initial: Listing }) {
         if (!current) return;
         const downloaded = entries.flatMap(([path, uri]) =>
           uri ? [[path, uri]] : [],
+        );
+        setPhotoNotice(
+          downloaded.length === entries.length
+            ? ""
+            : "Some room photos couldn’t be loaded. Check your connection and try again.",
         );
         setPreview((existing) => ({
           ...Object.fromEntries(downloaded),
@@ -70,21 +84,25 @@ function Editor({ initial }: { initial: Listing }) {
         !isDay(value.available)
       )
         throw Error("Check your title, rent, deposit, occupancy and date.");
-      const photos = [];
-      for (const path of value.photos) {
-        const uri = preview[path];
-        if (isDemo || !uri || !path.startsWith("local:")) {
-          photos.push(path);
-          continue;
-        }
-        const uploaded = await photo(uri);
-        set((old) => ({
-          ...old,
-          photos: old.photos.map((item) => (item === path ? uploaded : item)),
-        }));
-        setPreview((old) => ({ ...old, [uploaded]: uri }));
-        photos.push(uploaded);
-      }
+      const photos = await resolveListingPhotoUploads({
+        paths: value.photos,
+        previews: preview,
+        demo: isDemo,
+        upload: photo,
+        onUploaded(path, uploaded, uri) {
+          // Preserve successful progress if a later photo or listing save fails.
+          // A retry then reuses the trusted remote path instead of duplicating it.
+          set((old) => ({
+            ...old,
+            photos: old.photos.map((item) => (item === path ? uploaded : item)),
+          }));
+          setPreview((old) => {
+            const next = { ...old, [uploaded]: uri };
+            delete next[path];
+            return next;
+          });
+        },
+      });
       await api.saveListing({
         ...value,
         photos,
@@ -93,18 +111,37 @@ function Editor({ initial }: { initial: Listing }) {
       });
       router.replace("/discover");
     });
-  const pick = () =>
+  const pick = (replaced?: string) =>
     action.run(async () => {
       const result = await Picker.launchImageLibraryAsync({
         mediaTypes: ["images"],
-        quality: 0.75,
+        // Preserve the selected pixels; the trusted preparation pipeline owns
+        // orientation, resizing and its single controlled JPEG normalization.
+        quality: 1,
       });
       if (result.canceled) return;
       const asset = result.assets[0];
-      const path = isDemo ? asset.uri : "local:" + Date.now();
+      const path = isDemo
+        ? asset.uri
+        : pendingPhotoPath(
+            `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`,
+          );
       setPreview((old) => ({ ...old, [path]: asset.uri }));
-      patch("photos", [...value.photos, path]);
+      patch(
+        "photos",
+        replaced
+          ? replacePhotoPath(value.photos, replaced, path)
+          : addPhotoPath(value.photos, path),
+      );
     });
+  const remove = (path: string) => {
+    patch("photos", removePhotoPath(value.photos, path));
+    setPreview((old) => {
+      const next = { ...old };
+      delete next[path];
+      return next;
+    });
+  };
   return (
     <Page>
       <Header
@@ -185,24 +222,31 @@ function Editor({ initial }: { initial: Listing }) {
         onChangeText={(text) => patch("rules", text)}
       />
       <Copy kind="sub">Photos</Copy>
+      {!!photoNotice && <Notice error body={photoNotice} />}
       {value.photos.map((path, index) => (
         <View key={path} style={{ gap: 6 }}>
-          {!!(preview[path] || images[path] || isDemo) && (
+          {!!(photoPreviewUri(path, preview, isDemo) || images[path]) && (
             <Image
               accessibilityLabel={"Room photo " + (index + 1)}
-              source={images[path] ?? { uri: preview[path] ?? path }}
+              source={
+                images[path] ?? {
+                  uri: photoPreviewUri(path, preview, isDemo),
+                }
+              }
               style={{ height: 120, borderRadius: 16 }}
             />
           )}
           <Button
+            title={"Replace photo " + (index + 1)}
+            tone="outline"
+            disabled={action.busy}
+            onPress={() => void pick(path)}
+          />
+          <Button
             title={"Remove photo " + (index + 1)}
             tone="outline"
-            onPress={() =>
-              patch(
-                "photos",
-                value.photos.filter((x) => x !== path),
-              )
-            }
+            disabled={action.busy}
+            onPress={() => remove(path)}
           />
         </View>
       ))}

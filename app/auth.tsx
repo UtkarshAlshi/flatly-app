@@ -2,6 +2,7 @@ import { Redirect, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { demo } from "../src/data/demo";
 import { client, isDemo, supabase } from "../src/data/live";
+import { authFailure } from "../src/data/live-errors";
 import { useSession } from "../src/data/session";
 import { Button, Copy, Field, Header, Notice, Page } from "../src/ui/kit";
 import { useAction } from "../src/ui/remote";
@@ -15,7 +16,7 @@ export default function Auth() {
   const action = useAction();
   if (profile)
     return <Redirect href={profile.complete ? "/discover" : "/onboarding"} />;
-  const submit = () =>
+  const submit = (resend = false) =>
     action.run(async () => {
       if (isDemo) {
         await demo.signIn();
@@ -26,7 +27,10 @@ export default function Auth() {
       if (!/^\S+@\S+\.\S+$/.test(address))
         throw Error("Enter a valid email address.");
       const auth = client().auth;
-      const response = sent
+      const verifying = sent && !resend;
+      if (verifying && !/^\d{6}$/.test(code.trim()))
+        throw Error("Enter the six digits from your email.");
+      const response = verifying
         ? await auth.verifyOtp({
             email: address,
             token: code.trim(),
@@ -36,9 +40,12 @@ export default function Auth() {
             email: address,
             options: { shouldCreateUser: join },
           });
-      if (response.error) throw Error(response.error.message);
-      if (sent) await reload();
-      else setSent(true);
+      if (response.error) throw authFailure(response.error, verifying);
+      if (verifying) await reload();
+      else {
+        setCode("");
+        setSent(true);
+      }
     });
   return (
     <Page>
@@ -89,6 +96,14 @@ export default function Auth() {
       {!!(action.error || sessionError) && (
         <Notice error body={action.error || sessionError} />
       )}
+      {!!sessionError && (
+        <Button
+          title="Retry loading your profile"
+          tone="plain"
+          disabled={action.busy}
+          onPress={() => void action.run(reload)}
+        />
+      )}
       <Button
         title={
           isDemo
@@ -103,14 +118,23 @@ export default function Auth() {
         tone="lime"
       />
       {sent ? (
-        <Button
-          title="Change email"
-          tone="plain"
-          onPress={() => {
-            setSent(false);
-            setCode("");
-          }}
-        />
+        <>
+          <Button
+            title="Request a new code"
+            tone="plain"
+            disabled={action.busy}
+            onPress={() => void submit(true)}
+          />
+          <Button
+            disabled={action.busy}
+            title="Change email"
+            tone="plain"
+            onPress={() => {
+              setSent(false);
+              setCode("");
+            }}
+          />
+        </>
       ) : (
         !isDemo && (
           <Button
