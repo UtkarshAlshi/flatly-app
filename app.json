@@ -3,7 +3,7 @@
     "name": "Flatly",
     "slug": "flatly",
     "scheme": "flatly",
-    "version": "0.1.0",
+    "version": "0.1.1",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "plugins": [
@@ -19,16 +19,25 @@
     ],
     "ios": {
       "bundleIdentifier": "app.flatly.mobile",
+      "buildNumber": "2",
       "supportsTablet": false
     },
     "android": {
       "package": "app.flatly.mobile",
+      "versionCode": 2,
       "softwareKeyboardLayoutMode": "resize"
     },
     "web": {
       "bundler": "metro",
       "output": "single"
     },
-    "icon": "./assets/icon.png"
+    "icon": "./assets/icon.png",
+    "extra": {
+      "router": {},
+      "eas": {
+        "projectId": "67910b21-582e-4c17-abe2-c246ba5c6478"
+      }
+    },
+    "owner": "flatly"
   }
 }

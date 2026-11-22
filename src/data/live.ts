@@ -13,6 +13,8 @@ import {
 } from "../domain/model";
 
 import { authFailure, rpcFailure } from "./live-errors";
+import { TrustedPhotoUploadError, uploadTrustedPhoto } from "./photo-upload";
+import { newPrivatePhotoNonce, privatePhotoUrl } from "./private-photo";
 
 const url = process.env.EXPO_PUBLIC_SUPABASE_URL;
 const key = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
@@ -95,13 +97,15 @@ export async function getSession(): Promise<Session | null> {
 export async function downloadPhoto(path: string): Promise<string | undefined> {
   const session = await getSession();
   if (!url || !key || !session) return undefined;
-  const object = path.split("/").map(encodeURIComponent).join("/");
   const response = await fetch(
-    url.replace(/\/$/, "") +
-      "/storage/v1/object/authenticated/room-photos/" +
-      object,
+    privatePhotoUrl(url, path, newPrivatePhotoNonce()),
     {
-      headers: { Authorization: "Bearer " + session.access_token, apikey: key },
+      headers: {
+        Authorization: "Bearer " + session.access_token,
+        apikey: key,
+        "Cache-Control": "no-cache, no-store, max-age=0",
+        Pragma: "no-cache",
+      },
       cache: "no-store",
     },
   );
@@ -129,8 +133,6 @@ async function withPhoto(item: Candidate): Promise<Candidate> {
   };
 }
 export async function photo(uri: string) {
-  const uid = (await getSession())?.user.id;
-  if (!uid) throw Error("Sign in to upload photos.");
   // Save decoded pixels as a new JPEG, rather than uploading the picker file.
   const context = ImageManipulator.manipulate(uri);
   const image = await context.renderAsync();
@@ -143,20 +145,39 @@ export async function photo(uri: string) {
   const blob = await response.arrayBuffer();
   if (blob.byteLength > 5_000_000)
     throw Error("Choose a photo smaller than 5 MB.");
-  const path =
-    uid + "/" + Date.now() + "-" + Math.random().toString(36).slice(2) + ".jpg";
-  const { error } = await client()
-    .storage.from("room-photos")
-    .upload(path, blob, {
-      contentType: "image/jpeg",
-      upsert: false,
-      cacheControl: "0",
+  // Image processing can take long enough for an old access token to expire.
+  // Obtain the current session only after the upload bytes are ready.
+  const session = await getSession();
+  if (!session || !url || !key) throw Error("Sign in to upload photos.");
+  try {
+    return await uploadTrustedPhoto({
+      baseUrl: url,
+      publishableKey: key,
+      accessToken: session.access_token,
+      authenticatedUserId: session.user.id,
+      bytes: blob,
     });
-  if (error)
-    throw Error(
-      "Couldn’t upload the room photo. Check your connection and try again.",
-    );
-  return path;
+  } catch (error) {
+    throw Error(photoUploadMessage(error));
+  }
+}
+
+export function photoUploadMessage(error: unknown): string {
+  if (error instanceof TrustedPhotoUploadError) {
+    if (error.failure === "unauthenticated")
+      return "Your session expired. Sign in and try the photo again.";
+    if (error.failure === "forbidden")
+      return "Only an active Host with a complete profile can upload room photos.";
+    if (error.failure === "invalid_image")
+      return "Choose a valid JPEG photo and try again.";
+    if (error.failure === "too_large")
+      return "Choose a photo smaller than 5 MB.";
+    if (error.failure === "quota")
+      return "This account has reached its room-photo limit.";
+    if (error.failure === "timeout")
+      return "The photo upload timed out. Check your connection and try again.";
+  }
+  return "Couldn’t upload the room photo. Check your connection and try again.";
 }
 export const live = {
   async profile() {

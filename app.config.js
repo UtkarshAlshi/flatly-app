@@ -7,5 +7,13 @@ module.exports = ({ config }) => {
       "Use a Supabase publishable key (sb_publishable_…) in the Expo environment.",
     );
   }
+  if (process.env.EAS_BUILD_PROFILE === "beta") {
+    const stagingUrl = "https://flatlystagingexample.supabase.co";
+    if (process.env.EXPO_PUBLIC_SUPABASE_URL !== stagingUrl || !key) {
+      throw new Error(
+        "The beta build requires the pinned Flatly staging URL and publishable key.",
+      );
+    }
+  }
   return config;
 };

@@ -14,3 +14,6 @@ content_path = "./supabase/templates/otp.html"
 [auth.email.template.confirmation]
 subject = "Your Flatly confirmation code"
 content_path = "./supabase/templates/otp.html"
+
+[functions.room-photo-upload]
+verify_jwt = true
