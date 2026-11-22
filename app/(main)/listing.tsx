@@ -115,7 +115,9 @@ function Editor({ initial }: { initial: Listing }) {
     action.run(async () => {
       const result = await Picker.launchImageLibraryAsync({
         mediaTypes: ["images"],
-        quality: 0.75,
+        // Preserve the selected pixels; the trusted preparation pipeline owns
+        // orientation, resizing and its single controlled JPEG normalization.
+        quality: 1,
       });
       if (result.canceled) return;
       const asset = result.assets[0];

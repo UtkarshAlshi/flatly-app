@@ -1,6 +1,10 @@
 import "react-native-url-polyfill/auto";
 import { createClient, processLock, type Session } from "@supabase/supabase-js";
-import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
+import {
+  ImageManipulator,
+  SaveFormat,
+  type ImageRef,
+} from "expo-image-manipulator";
 import * as SecureStore from "expo-secure-store";
 import { AppState, Platform } from "react-native";
 import {
@@ -14,6 +18,11 @@ import {
 
 import { authFailure, rpcFailure } from "./live-errors";
 import { TrustedPhotoUploadError, uploadTrustedPhoto } from "./photo-upload";
+import {
+  photoPreparationMessage,
+  prepareTrustedPhoto,
+  type PhotoPreparationProcessor,
+} from "./photo-preparation";
 import { newPrivatePhotoNonce, privatePhotoUrl } from "./private-photo";
 
 const url = process.env.EXPO_PUBLIC_SUPABASE_URL;
@@ -133,18 +142,12 @@ async function withPhoto(item: Candidate): Promise<Candidate> {
   };
 }
 export async function photo(uri: string) {
-  // Save decoded pixels as a new JPEG, rather than uploading the picker file.
-  const context = ImageManipulator.manipulate(uri);
-  const image = await context.renderAsync();
-  const sanitized = await image.saveAsync({
-    format: SaveFormat.JPEG,
-    compress: 0.8,
-  });
-  const response = await fetch(sanitized.uri);
-  if (!response.ok) throw Error("Could not prepare room photo.");
-  const blob = await response.arrayBuffer();
-  if (blob.byteLength > 5_000_000)
-    throw Error("Choose a photo smaller than 5 MB.");
+  let blob: ArrayBuffer;
+  try {
+    blob = await prepareTrustedPhoto(uri, nativePhotoProcessor);
+  } catch (error) {
+    throw Error(photoPreparationMessage(error));
+  }
   // Image processing can take long enough for an old access token to expire.
   // Obtain the current session only after the upload bytes are ready.
   const session = await getSession();
@@ -162,6 +165,25 @@ export async function photo(uri: string) {
   }
 }
 
+const nativePhotoProcessor: PhotoPreparationProcessor<ImageRef> = {
+  // Rendering first applies the platform decoder's orientation before sizing.
+  load: async (uri) => ImageManipulator.manipulate(uri).renderAsync(),
+  async resize(image, dimensions) {
+    const context = ImageManipulator.manipulate(image);
+    context.resize(dimensions);
+    return context.renderAsync();
+  },
+  async encodeJpeg(image, quality) {
+    const sanitized = await image.saveAsync({
+      format: SaveFormat.JPEG,
+      compress: quality,
+    });
+    const response = await fetch(sanitized.uri);
+    if (!response.ok) throw Error("Prepared photo could not be read.");
+    return response.arrayBuffer();
+  },
+};
+
 export function photoUploadMessage(error: unknown): string {
   if (error instanceof TrustedPhotoUploadError) {
     if (error.failure === "unauthenticated")
@@ -169,7 +191,7 @@ export function photoUploadMessage(error: unknown): string {
     if (error.failure === "forbidden")
       return "Only an active Host with a complete profile can upload room photos.";
     if (error.failure === "invalid_image")
-      return "Choose a valid JPEG photo and try again.";
+      return "The photo couldn’t be processed safely. Choose a different JPEG, PNG, or WebP image.";
     if (error.failure === "too_large")
       return "Choose a photo smaller than 5 MB.";
     if (error.failure === "quota")
