@@ -166,7 +166,7 @@ export function ProfileForm({
   mode: "onboarding" | "housing" | "preferences";
 }) {
   const router = useRouter();
-  const { save } = useSession();
+  const { save, reload } = useSession();
   const [value, set] = useState(initial);
   const [step, go] = useState(() => {
     if (mode !== "onboarding" || !initial.adult || !initial.name.trim())
@@ -238,12 +238,30 @@ export function ProfileForm({
       return "Choose a habit for each topic before continuing.";
     return "";
   }
+  function incompleteAnswer() {
+    // An expectation or sharing choice without a habit would be dropped on
+    // save. Ask for the habit instead of silently discarding the input.
+    const question = questions.find((q) => {
+      const a = value.answers[q.id];
+      return (
+        a &&
+        !a.habit &&
+        (a.wants !== "Any" || a.importance !== "flexible" || a.share)
+      );
+    });
+    return question
+      ? "Choose your own habit for “" +
+          question.label +
+          "” or reset its expectation before saving."
+      : "";
+  }
   function next() {
-    const invalid = onboarding
-      ? validate(step)
-      : mode === "housing"
-        ? [0, 1, 2].map(validate).find(Boolean)
-        : "";
+    const invalid =
+      (onboarding
+        ? validate(step)
+        : mode === "housing"
+          ? [0, 1, 2].map(validate).find(Boolean)
+          : "") || incompleteAnswer();
     if (invalid) {
       setValidation(invalid);
       return;
@@ -421,6 +439,9 @@ export function ProfileForm({
               onPress={() =>
                 void action.run(async () => {
                   await api.signOut();
+                  // The demo emits no auth event, so clear the session here;
+                  // otherwise the welcome screen redirects back to onboarding.
+                  await reload();
                   router.replace("/");
                 })
               }

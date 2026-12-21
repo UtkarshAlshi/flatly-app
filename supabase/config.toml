@@ -17,3 +17,6 @@ content_path = "./supabase/templates/otp.html"
 
 [functions.room-photo-upload]
 verify_jwt = true
+
+[functions.room-photo-download]
+verify_jwt = true

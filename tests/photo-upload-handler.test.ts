@@ -25,7 +25,8 @@ const dependencies = (
   allowedOrigins: new Set(["https://flatly.example"]),
   codec: { decode: () => decoded, encode: () => jpeg },
   authorize: async () => ({ allowed: true, userId: owner }),
-  countOwnerPhotos: async () => 0,
+  reservePhoto: async () => true,
+  releasePhoto: async () => undefined,
   upload: async () => undefined,
   randomUUID: () => object,
   ...overrides,
@@ -191,7 +192,7 @@ test("rejects empty and streamed oversized bodies without trusting Content-Lengt
 
 test("fails closed for quota, authorization infrastructure and storage failures", async () => {
   const atQuota = createPhotoUploadHandler(
-    dependencies({ countOwnerPhotos: async () => 24 }),
+    dependencies({ reservePhoto: async () => false }),
   );
   assert.equal((await atQuota(request())).status, 409);
 
@@ -208,8 +209,8 @@ test("fails closed for quota, authorization infrastructure and storage failures"
 
   const listDown = createPhotoUploadHandler(
     dependencies({
-      countOwnerPhotos: async () => {
-        throw new Error("sensitive list failure");
+      reservePhoto: async () => {
+        throw new Error("sensitive reservation failure");
       },
     }),
   );
@@ -225,4 +226,75 @@ test("fails closed for quota, authorization infrastructure and storage failures"
   const uploadResponse = await uploadDown(request());
   assert.equal(uploadResponse.status, 503);
   assert.equal((await uploadResponse.text()).includes("sensitive"), false);
+});
+
+test("reserves the exact upload path and releases it on every outcome", async () => {
+  const events: string[] = [];
+  const tracked = (overrides: Partial<PhotoUploadDependencies> = {}) =>
+    createPhotoUploadHandler(
+      dependencies({
+        reservePhoto: async (account, path) => {
+          events.push(`reserve ${account} ${path}`);
+          return true;
+        },
+        releasePhoto: async (path) => {
+          events.push(`release ${path}`);
+        },
+        upload: async (path) => {
+          events.push(`upload ${path}`);
+        },
+        ...overrides,
+      }),
+    );
+  const path = `${owner}/${object}.jpg`;
+
+  assert.equal((await tracked()(request())).status, 201);
+  assert.deepEqual(events, [
+    `reserve ${owner} ${path}`,
+    `upload ${path}`,
+    `release ${path}`,
+  ]);
+
+  events.length = 0;
+  assert.equal((await tracked()(request({ body: null }))).status, 400);
+  assert.deepEqual(events, [`reserve ${owner} ${path}`, `release ${path}`]);
+
+  events.length = 0;
+  const failing = tracked({
+    upload: async () => {
+      throw new Error("storage down");
+    },
+  });
+  assert.equal((await failing(request())).status, 503);
+  assert.deepEqual(events, [`reserve ${owner} ${path}`, `release ${path}`]);
+
+  events.length = 0;
+  const releaseDown = tracked({
+    releasePhoto: async () => {
+      throw new Error("release failure");
+    },
+  });
+  assert.equal(
+    (await releaseDown(request())).status,
+    201,
+    "a failed release never fails a stored upload; the reservation expires",
+  );
+});
+
+test("a full quota rejects before the body is read or decoded", async () => {
+  let decodedBody = false;
+  const handler = createPhotoUploadHandler(
+    dependencies({
+      reservePhoto: async () => false,
+      codec: {
+        decode: () => {
+          decodedBody = true;
+          return decoded;
+        },
+        encode: () => jpeg,
+      },
+    }),
+  );
+  assert.equal((await handler(request())).status, 409);
+  assert.equal(decodedBody, false);
 });

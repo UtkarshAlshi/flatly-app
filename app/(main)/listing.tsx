@@ -265,11 +265,22 @@ function Editor({ initial }: { initial: Listing }) {
         onPress={() => void save("active")}
       />
       <Button
-        title={initial.status === "active" ? "Pause listing" : "Save draft"}
+        title={
+          initial.status === "active"
+            ? "Pause listing"
+            : initial.status === "paused"
+              ? "Save and keep paused"
+              : "Save draft"
+        }
         tone="outline"
         disabled={action.busy}
         onPress={() =>
-          void save(initial.status === "active" ? "paused" : "draft")
+          // A paused room keeps its status; it is not demoted to a draft.
+          void save(
+            initial.status === "active" || initial.status === "paused"
+              ? "paused"
+              : "draft",
+          )
         }
       />
       {!!initial.id && (

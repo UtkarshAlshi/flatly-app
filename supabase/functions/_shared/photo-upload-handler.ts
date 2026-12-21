@@ -6,8 +6,6 @@ import {
   type JpegCodec,
 } from "./photo-validation.ts";
 
-const maximumPhotosPerHost = 24;
-
 export type UploadAuthorization =
   { allowed: true; userId: string } | { allowed: false; status: 401 | 403 };
 
@@ -15,7 +13,14 @@ export type PhotoUploadDependencies = {
   allowedOrigins: ReadonlySet<string>;
   codec: JpegCodec;
   authorize(token: string): Promise<UploadAuthorization>;
-  countOwnerPhotos(owner: string): Promise<number>;
+  /**
+   * Atomically reserves `path` against the owner's 24-object quota. Resolves
+   * false when the quota is full. Implemented by the service-role-only
+   * `reserve_room_photo` RPC, which serializes reservations per owner.
+   */
+  reservePhoto(owner: string, path: string): Promise<boolean>;
+  /** Drops a reservation. Best-effort: unreleased ones expire server-side. */
+  releasePhoto(path: string): Promise<void>;
   upload(path: string, bytes: Uint8Array): Promise<void>;
   randomUUID(): string;
 };
@@ -159,11 +164,11 @@ export const createPhotoUploadHandler =
       );
     }
 
+    // Reserve the exact object path before reading the body, so concurrent
+    // uploads cannot all pass a quota check and then exceed the limit.
+    const path = createOwnedPhotoPath(actor.userId, dependencies.randomUUID());
     try {
-      if (
-        (await dependencies.countOwnerPhotos(actor.userId)) >=
-        maximumPhotosPerHost
-      ) {
+      if (!(await dependencies.reservePhoto(actor.userId, path))) {
         return json(
           409,
           { error: "Photo limit reached" },
@@ -179,6 +184,8 @@ export const createPhotoUploadHandler =
         originAllowed,
       );
     }
+    const release = () =>
+      dependencies.releasePhoto(path).catch(() => undefined);
 
     let normalized: ReturnType<typeof validateAndNormalizeJpeg>;
     try {
@@ -187,6 +194,7 @@ export const createPhotoUploadHandler =
         dependencies.codec,
       );
     } catch (error) {
+      await release();
       return json(
         400,
         {
@@ -200,12 +208,14 @@ export const createPhotoUploadHandler =
       );
     }
 
-    const path = createOwnedPhotoPath(actor.userId, dependencies.randomUUID());
     try {
       await dependencies.upload(path, normalized.bytes);
     } catch {
+      await release();
       return json(503, { error: "Photo upload failed" }, origin, originAllowed);
     }
+    // The stored object now occupies the slot itself.
+    await release();
 
     return json(
       201,
