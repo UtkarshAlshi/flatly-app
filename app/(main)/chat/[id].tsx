@@ -10,6 +10,7 @@ import {
 import { isDemo } from "../../../src/data/live";
 import { api } from "../../../src/data/session";
 import { starters, type Message } from "../../../src/domain/model";
+import { conversationRevoked } from "../../../src/features/chat-state";
 import {
   Button,
   Choices,
@@ -45,8 +46,11 @@ export default function Chat() {
       setUnavailable(false);
       return next;
     } catch (e) {
-      setOlder([]);
-      setUnavailable(true);
+      // A transient polling failure keeps loaded history and the composer.
+      if (conversationRevoked(e)) {
+        setOlder([]);
+        setUnavailable(true);
+      }
       throw e;
     }
   }, [id]);
