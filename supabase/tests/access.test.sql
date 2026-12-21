@@ -59,7 +59,7 @@ declare
   profile_c jsonb:=pg_temp.fixture('Unrelated','seeker');
   path text:=b::text||'/test.jpg';
   unlisted_path text:=b::text||'/unlisted.jpg';
-  room_id uuid; connection uuid; result jsonb; baseline jsonb; detail jsonb; report_id uuid; i integer;
+  room_id uuid; connection uuid; reserved text; result jsonb; baseline jsonb; detail jsonb; report_id uuid; i integer;
 begin
   perform pg_temp.require(not exists(
     select from pg_class c join pg_namespace n on n.oid=c.relnamespace
@@ -171,13 +171,13 @@ begin
     'private hard-answer edit changes neither discovery nor candidate projection');
   perform pg_temp.require(jsonb_array_length(public.browse('saved'))=1 and flatly.can_read_photo(a,path),
     'saved and photo eligibility are independent of private questionnaire data');
-  begin
-    perform public.act_on_candidate(room_id,'interest');
-    raise exception 'Private dealbreaker was bypassed';
-  exception when raise_exception then
-    if sqlerrm<>'Interest unavailable for this result' then raise; end if;
-  end;
+  perform pg_temp.require(public.act_on_candidate(room_id,'interest')='unavailable',
+    'private dealbreaker rejects a new interest with the generic status');
   perform pg_temp.require(public.list_interests()='[]'::jsonb,'no request on rejected eligibility');
+  reset role;
+  perform pg_temp.require((select count(*) from flatly.contact_attempts where sender=a and not accepted)=1,
+    'rejected contact attempt is recorded durably');
+  set local role authenticated;
   perform set_config('request.jwt.claim.sub',b::text,true);
   perform public.save_profile(profile_b);
   perform set_config('request.jwt.claim.sub',a::text,true);
@@ -188,8 +188,8 @@ begin
   perform pg_temp.require(exists(select from storage.objects where bucket_id='room-photos' and name=path),
     'absence of a disclosed compatibility band does not block photo access');
   perform public.save_profile(profile_a);
-  perform public.act_on_candidate(room_id,'interest');
-  perform public.act_on_candidate(room_id,'interest');
+  perform pg_temp.require(public.act_on_candidate(room_id,'interest')='sent','eligible interest is sent');
+  perform pg_temp.require(public.act_on_candidate(room_id,'interest')='pending','replayed interest reports its status');
   perform pg_temp.require(jsonb_array_length(public.list_interests())=1,'duplicate interest prevented');
   connection:=(public.list_interests()->0->>'id')::uuid;
   perform pg_temp.denied(format('select public.send_message(%L,''not accepted'')',connection));
@@ -264,6 +264,58 @@ begin
   perform set_config('storage.operation','storage.object.get_authenticated',true);
   perform pg_temp.require(exists(select from storage.objects where bucket_id='room-photos' and name=path),
     'block does not revoke the active owner download');
+  perform pg_temp.denied(format('select public.reserve_room_photo(%L,%L)',b,b::text||'/00000000-0000-4000-8000-000000000000.jpg'));
+  perform pg_temp.denied('select public.orphaned_room_photos()');
+  perform pg_temp.require(public.can_read_room_photo(path),'proxy authorizes the active owner');
+  perform set_config('request.jwt.claim.sub',a::text,true);
+  perform pg_temp.require(not public.can_read_room_photo(path),'proxy denies the blocked seeker at origin');
+  perform set_config('request.jwt.claim.sub',c::text,true);
+  perform pg_temp.require(not public.can_read_room_photo(path),'proxy denies an unrelated user');
+  perform set_config('request.jwt.claim.sub',b::text,true);
+  reset role;
+
+  -- Rejected and accepted attempts share one durable daily budget.
+  insert into flatly.contact_attempts(sender,accepted) select c,false from generate_series(1,30);
+  set local role authenticated;
+  perform set_config('request.jwt.claim.sub',c::text,true);
+  perform public.save_profile(profile_c);
+  begin
+    perform public.act_on_candidate(room_id,'interest');
+    raise exception 'Attempt limit did not reject';
+  exception when raise_exception then
+    if sqlerrm<>'Daily interest limit reached' then raise; end if;
+  end;
+  perform set_config('request.jwt.claim.sub',b::text,true);
+  reset role;
+
+  -- Reservations make the 24-object quota hold under concurrent uploads.
+  delete from storage.objects where bucket_id='room-photos' and name like c::text||'/%';
+  set local role service_role;
+  for i in 1..24 loop
+    perform pg_temp.require(public.reserve_room_photo(c,c::text||'/'||gen_random_uuid()::text||'.jpg'),'reservation '||i||' fits');
+  end loop;
+  perform pg_temp.require(not public.reserve_room_photo(c,c::text||'/'||gen_random_uuid()::text||'.jpg'),
+    'reservations cannot exceed the 24-object quota');
+  reset role;
+  select r.path into reserved from flatly.photo_reservations r where r.owner=c order by r.path limit 1;
+  insert into storage.objects(bucket_id,name) values('room-photos',reserved);
+  set local role service_role;
+  perform pg_temp.require(not public.reserve_room_photo(c,c::text||'/'||gen_random_uuid()::text||'.jpg'),
+    'a written reservation is not counted twice but still occupies its slot');
+  perform public.release_room_photo(reserved);
+  begin
+    perform public.reserve_room_photo(c,b::text||'/'||gen_random_uuid()::text||'.jpg');
+    raise exception 'Foreign reservation path accepted';
+  exception when raise_exception then
+    if sqlerrm<>'Invalid photo reservation' then raise; end if;
+  end;
+  reset role;
+  delete from flatly.photo_reservations where owner=c;
+  update storage.objects set created_at=now()-interval '2 days' where bucket_id='room-photos';
+  set local role service_role;
+  perform pg_temp.require(public.orphaned_room_photos() ? unlisted_path and not (public.orphaned_room_photos() ? path),
+    'orphan review lists unreferenced objects and keeps published photos');
+  perform pg_temp.require(not (public.orphaned_room_photos('30 days') ? unlisted_path),'orphan review respects the grace period');
   reset role;
   select id into report_id from flatly.reports where reporter=a;
   set local role service_role;

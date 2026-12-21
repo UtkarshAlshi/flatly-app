@@ -1,15 +1,21 @@
+/**
+ * Room photos are fetched through the trusted `room-photo-download` proxy, which
+ * re-checks current eligibility at origin on every request and answers with
+ * `Cache-Control: private, no-store`. Direct Storage URLs are never built here,
+ * because a CDN-cached Storage response could outlive a block. The nonce keeps
+ * each request distinct from any intermediary cache key.
+ */
 export function privatePhotoUrl(
   baseUrl: string,
   path: string,
   cacheNonce: string,
 ) {
   if (!cacheNonce) throw new Error("A private-photo cache nonce is required.");
-  const object = path.split("/").map(encodeURIComponent).join("/");
   return (
     baseUrl.replace(/\/$/, "") +
-    "/storage/v1/object/authenticated/room-photos/" +
-    object +
-    "?cacheNonce=" +
+    "/functions/v1/room-photo-download?path=" +
+    encodeURIComponent(path) +
+    "&cacheNonce=" +
     encodeURIComponent(cacheNonce)
   );
 }

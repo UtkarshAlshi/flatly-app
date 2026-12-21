@@ -21,7 +21,7 @@ try {
       )::uuid
     $$;
     create table storage.buckets(id text primary key,name text,public boolean,file_size_limit int,allowed_mime_types text[]);
-    create table storage.objects(id uuid primary key default gen_random_uuid(),bucket_id text references storage.buckets,name text);
+    create table storage.objects(id uuid primary key default gen_random_uuid(),bucket_id text references storage.buckets,name text,created_at timestamptz default now());
     create function storage.allow_only_operation(operation text) returns boolean language sql stable as $$
       select operation=nullif(regexp_replace(current_setting('storage.operation',true),'^storage[.]',''),'')
     $$;

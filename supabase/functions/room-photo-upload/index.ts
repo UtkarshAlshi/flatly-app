@@ -8,7 +8,6 @@ import {
 } from "../_shared/photo-upload-handler.ts";
 
 const bucket = "room-photos";
-const maximumPhotosPerHost = 24;
 
 const jpegCodec: JpegCodec = {
   decode(input) {
@@ -87,12 +86,19 @@ const handler = createPhotoUploadHandler({
     }
     return { allowed: true, userId: user.id };
   },
-  async countOwnerPhotos(owner) {
-    const { data, error } = await serviceClient.storage
-      .from(bucket)
-      .list(owner, { limit: maximumPhotosPerHost });
+  async reservePhoto(owner, path) {
+    const { data, error } = await serviceClient.rpc("reserve_room_photo", {
+      account: owner,
+      object_path: path,
+    });
     if (error) throw error;
-    return data.length;
+    return data === true;
+  },
+  async releasePhoto(path) {
+    const { error } = await serviceClient.rpc("release_room_photo", {
+      object_path: path,
+    });
+    if (error) throw error;
   },
   async upload(path, bytes) {
     const { error } = await serviceClient.storage

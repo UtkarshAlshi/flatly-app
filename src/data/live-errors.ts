@@ -46,3 +46,13 @@ export function authFailure(error: ServiceFailure, verifying = false): Error {
       : "Couldn’t complete sign-in. Check your connection and try again.",
   );
 }
+
+/**
+ * `act_on_candidate` commits a rejected interest as a recorded attempt and
+ * returns "unavailable" instead of raising, so the attempt counts toward the
+ * daily limit. The client still presents it as the same generic failure.
+ */
+export function interestOutcome(result: unknown): void {
+  if (result === "unavailable")
+    throw new Error("Interest unavailable for this result");
+}

@@ -16,7 +16,7 @@ import {
   type Profile,
 } from "../domain/model";
 
-import { authFailure, rpcFailure } from "./live-errors";
+import { authFailure, interestOutcome, rpcFailure } from "./live-errors";
 import { TrustedPhotoUploadError, uploadTrustedPhoto } from "./photo-upload";
 import {
   photoPreparationMessage,
@@ -237,7 +237,9 @@ export const live = {
     return item ? withPhoto(item) : null;
   },
   async act(id: string, action: "save" | "pass" | "interest" | "unsave") {
-    await rpc("act_on_candidate", { ref: id, action });
+    interestOutcome(
+      await rpc<string | null>("act_on_candidate", { ref: id, action }),
+    );
   },
   interests: () => rpc<Interest[]>("list_interests"),
   async decide(id: string, accept: boolean) {
