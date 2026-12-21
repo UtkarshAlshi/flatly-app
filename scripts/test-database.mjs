@@ -29,6 +29,14 @@ try {
       select nullif(regexp_replace(current_setting('storage.operation',true),'^storage[.]',''),'')=any(operations)
     $$;
     alter table storage.objects enable row level security;
+    -- Supabase rejects direct deletes from Storage tables; mirror that so SQL
+    -- tests cannot rely on them.
+    create function storage.protect_delete() returns trigger language plpgsql as $$
+    begin
+      raise exception 'Direct deletion from storage tables is not allowed. Use the Storage API instead.';
+    end $$;
+    create trigger protect_objects_delete before delete on storage.objects
+      for each statement execute function storage.protect_delete();
     grant usage on schema storage,auth to authenticated;
     grant select,insert on storage.objects to authenticated;
   `);

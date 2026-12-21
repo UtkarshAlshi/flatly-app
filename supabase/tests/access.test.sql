@@ -289,7 +289,6 @@ begin
   reset role;
 
   -- Reservations make the 24-object quota hold under concurrent uploads.
-  delete from storage.objects where bucket_id='room-photos' and name like c::text||'/%';
   set local role service_role;
   for i in 1..24 loop
     perform pg_temp.require(public.reserve_room_photo(c,c::text||'/'||gen_random_uuid()::text||'.jpg'),'reservation '||i||' fits');
@@ -311,11 +310,20 @@ begin
   end;
   reset role;
   delete from flatly.photo_reservations where owner=c;
-  update storage.objects set created_at=now()-interval '2 days' where bucket_id='room-photos';
+  -- Supabase forbids direct deletes and the test must not rewrite existing
+  -- Storage rows, so insert pre-aged objects: one orphan, one published.
+  insert into storage.objects(bucket_id,name,created_at) values
+    ('room-photos',b::text||'/old-orphan.jpg',now()-interval '2 days'),
+    ('room-photos',b::text||'/old-published.jpg',now()-interval '2 days');
+  update flatly.listings set value=jsonb_set(value,'{photos}',value->'photos'||to_jsonb(b::text||'/old-published.jpg'))
+    where owner=b;
   set local role service_role;
-  perform pg_temp.require(public.orphaned_room_photos() ? unlisted_path and not (public.orphaned_room_photos() ? path),
+  perform pg_temp.require(public.orphaned_room_photos() ? (b::text||'/old-orphan.jpg')
+    and not (public.orphaned_room_photos() ? (b::text||'/old-published.jpg')),
     'orphan review lists unreferenced objects and keeps published photos');
-  perform pg_temp.require(not (public.orphaned_room_photos('30 days') ? unlisted_path),'orphan review respects the grace period');
+  perform pg_temp.require(not (public.orphaned_room_photos() ? unlisted_path),'orphan review skips objects inside the grace period');
+  perform pg_temp.require(not (public.orphaned_room_photos('30 days') ? (b::text||'/old-orphan.jpg')),
+    'orphan review respects a longer grace period');
   reset role;
   select id into report_id from flatly.reports where reporter=a;
   set local role service_role;
