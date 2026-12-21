@@ -208,6 +208,24 @@ begin
   perform pg_temp.require(public.list_interests()='[]'::jsonb,'unrelated interest invisible');
   perform pg_temp.denied(format('select public.read_messages(%L)',connection));
 
+  -- Accepting a pending request through act_on_candidate also evaluates
+  -- private eligibility, so it spends the same durable budget.
+  reset role;
+  insert into flatly.contact_attempts(sender,accepted) select b,false from generate_series(1,30);
+  set local role authenticated;
+  perform set_config('request.jwt.claim.sub',b::text,true);
+  begin
+    perform public.act_on_candidate(a,'interest');
+    raise exception 'Pending acceptance bypassed the attempt limit';
+  exception when raise_exception then
+    if sqlerrm<>'Daily interest limit reached' then raise; end if;
+  end;
+  perform pg_temp.require(public.list_interests()->0->>'status'='pending','limited acceptance leaves consent pending');
+  reset role;
+  delete from flatly.contact_attempts where sender=b;
+  set local role authenticated;
+  perform set_config('request.jwt.claim.sub',c::text,true);
+
   perform set_config('request.jwt.claim.sub',b::text,true);
   perform public.save_profile(jsonb_set(profile_b,'{answers,smoke}', '{"habit":"Allowed","wants":"Allowed","importance":"essential","share":false}'));
   begin

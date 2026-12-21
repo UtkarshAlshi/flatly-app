@@ -32,9 +32,10 @@ begin
   if action='interest' then
     select * into request from flatly.interests where listing=room_id
       and least(sender,recipient)=least(viewer,target) and greatest(sender,recipient)=greatest(viewer,target);
-    if request.id is null then
-      -- Serialize the sender's own attempts so concurrent probes cannot share
-      -- one remaining slot.
+    if request.id is null or (request.recipient=viewer and request.status='pending') then
+      -- Both branches evaluate current private eligibility, so both spend the
+      -- durable daily budget. Serialize the caller's own attempts so
+      -- concurrent probes cannot share one remaining slot.
       perform flatly.lock_person(viewer);
       if (select count(*) from flatly.contact_attempts where sender=viewer and created_at>now()-interval '1 day')>=30
       then raise exception 'Daily interest limit reached'; end if;
@@ -43,15 +44,13 @@ begin
         return 'unavailable';
       end if;
       insert into flatly.contact_attempts(sender,accepted) values(viewer,true);
-      insert into flatly.interests(sender,recipient,listing) values(viewer,target,room_id);
-      outcome:='sent';
-    elsif request.recipient=viewer and request.status='pending' then
-      if not flatly.can_receive(viewer,target,room_id) then
-        insert into flatly.contact_attempts(sender,accepted) values(viewer,false);
-        return 'unavailable';
+      if request.id is null then
+        insert into flatly.interests(sender,recipient,listing) values(viewer,target,room_id);
+        outcome:='sent';
+      else
+        update flatly.interests set status='accepted' where id=request.id;
+        outcome:='accepted';
       end if;
-      update flatly.interests set status='accepted' where id=request.id;
-      outcome:='accepted';
     else
       -- Replays never re-evaluate private answers.
       outcome:=request.status;
