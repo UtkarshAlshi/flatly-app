@@ -45,11 +45,15 @@ begin
   insert into flatly.moderation_actions(report,target,decision,operator) values(null,account,'reinstate',trim(operator));
 end $$;
 
--- Operators need the decision history to handle an appeal.
+-- Operators need the decision history, in the order decisions were made, to
+-- handle an appeal. created_at is the transaction time and the id is random,
+-- so neither orders two decisions made in one transaction; an identity column
+-- does. Existing rows are numbered in their current order.
+alter table flatly.moderation_actions add column seq bigint generated always as identity;
 create function public.moderation_history(account uuid) returns jsonb
 language sql stable security definer set search_path='' as $$
   select coalesce(jsonb_agg(jsonb_build_object('report',report,'decision',decision,'operator',operator,'at',created_at)
-    order by created_at,id),'[]')
+    order by seq),'[]')
   from flatly.moderation_actions where target=account
 $$;
 
