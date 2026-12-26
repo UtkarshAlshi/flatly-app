@@ -228,15 +228,26 @@ begin
 
   perform set_config('request.jwt.claim.sub',b::text,true);
   perform public.save_profile(jsonb_set(profile_b,'{answers,smoke}', '{"habit":"Allowed","wants":"Allowed","importance":"essential","share":false}'));
+  perform pg_temp.require(public.decide_interest(connection,true)='unavailable',
+    'private dealbreaker rejects approval with the generic status');
+  perform pg_temp.require(public.list_interests()->0->>'status'='pending','consent remains pending on rejection');
+  reset role;
+  perform pg_temp.require((select count(*) from flatly.contact_attempts where sender=b and not accepted)=1,
+    'rejected approval is recorded durably');
+  -- Repeated rejected approvals spend the same daily budget.
+  insert into flatly.contact_attempts(sender,accepted) select b,false from generate_series(1,29);
+  set local role authenticated;
   begin
     perform public.decide_interest(connection,true);
-    raise exception 'Private dealbreaker was bypassed at acceptance';
+    raise exception 'Approval bypassed the attempt limit';
   exception when raise_exception then
-    if sqlerrm<>'Interest unavailable for this result' then raise; end if;
+    if sqlerrm<>'Daily interest limit reached' then raise; end if;
   end;
-  perform pg_temp.require(public.list_interests()->0->>'status'='pending','consent remains pending on rejection');
+  reset role;
+  delete from flatly.contact_attempts where sender=b;
+  set local role authenticated;
   perform public.save_profile(profile_b);
-  perform public.decide_interest(connection,true);
+  perform pg_temp.require(public.decide_interest(connection,true)='accepted','eligible approval is accepted');
   perform public.save_profile(jsonb_set(profile_b,'{answers,smoke}', '{"habit":"Allowed","wants":"Allowed","importance":"essential","share":false}'));
   begin
     perform public.decide_interest(connection,true);
@@ -351,6 +362,23 @@ begin
   reset role;
   perform pg_temp.require(not flatly.active(b),'suspension effective');
   set local role authenticated;
+  perform pg_temp.denied(format('select public.reinstate_account(%L,''self'')',b));
+  perform pg_temp.denied(format('select public.moderation_history(%L)',b));
+  reset role;
+  set local role service_role;
+  perform pg_temp.require(public.moderation_history(b)->0->>'decision'='suspend','history records the suspension');
+  perform public.reinstate_account(b,'appeal upheld');
+  perform pg_temp.require(public.moderation_history(b)->1->>'decision'='reinstate','history records the reinstatement');
+  begin
+    perform public.reinstate_account(b,'twice');
+    raise exception 'Reinstated an account that is not suspended';
+  exception when raise_exception then
+    if sqlerrm<>'Account is not suspended' then raise; end if;
+  end;
+  reset role;
+  perform pg_temp.require(flatly.active(b),'reinstatement restores access');
+  insert into flatly.account_flags(id,status) values(b,'suspended');
+  set local role authenticated;
   perform pg_temp.denied('select public.my_listing()');
   perform public.request_deletion();
   perform public.request_deletion();
@@ -363,6 +391,12 @@ begin
   set local role service_role;
   perform pg_temp.require(public.deletion_queue()=jsonb_build_array(b),'operator sees queued Auth cleanup');
   perform public.defer_deletion(b);
+  begin
+    perform public.reinstate_account(b,'not allowed');
+    raise exception 'Reinstated a deleted account';
+  exception when raise_exception then
+    if sqlerrm<>'Account is not suspended' then raise; end if;
+  end;
   perform pg_temp.require(public.deletion_queue()='[]','failed purge yields to other entries');
   reset role;
 end $$;
