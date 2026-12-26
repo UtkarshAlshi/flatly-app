@@ -58,3 +58,13 @@ test("only revoked access closes a conversation, not a network failure", async (
   );
   assert.equal(conversationRevoked("Conversation unavailable"), false);
 });
+
+test("a rejected approval shows the same generic failure", async () => {
+  const { interestOutcome } = await import("../src/data/live-errors");
+  assert.throws(
+    () => interestOutcome("unavailable"),
+    /Interest unavailable for this result/,
+  );
+  for (const decided of ["accepted", "declined"])
+    assert.doesNotThrow(() => interestOutcome(decided));
+});

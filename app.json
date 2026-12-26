@@ -3,7 +3,7 @@
     "name": "Flatly",
     "slug": "flatly",
     "scheme": "flatly",
-    "version": "0.1.1",
+    "version": "0.1.2",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "plugins": [
@@ -19,12 +19,12 @@
     ],
     "ios": {
       "bundleIdentifier": "app.flatly.mobile",
-      "buildNumber": "2",
+      "buildNumber": "3",
       "supportsTablet": false
     },
     "android": {
       "package": "app.flatly.mobile",
-      "versionCode": 2,
+      "versionCode": 3,
       "softwareKeyboardLayoutMode": "resize"
     },
     "web": {

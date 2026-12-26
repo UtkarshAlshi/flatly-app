@@ -243,7 +243,10 @@ export const live = {
   },
   interests: () => rpc<Interest[]>("list_interests"),
   async decide(id: string, accept: boolean) {
-    await rpc("decide_interest", { ref: id, approve: accept });
+    // A rejected approval is recorded and returned as "unavailable".
+    interestOutcome(
+      await rpc<string>("decide_interest", { ref: id, approve: accept }),
+    );
   },
   messages: (id: string, before?: string) =>
     rpc<Message[]>("read_messages", { ref: id, before_cursor: before ?? null }),
