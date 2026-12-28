@@ -9,14 +9,21 @@ import * as SecureStore from "expo-secure-store";
 import { AppState, Platform } from "react-native";
 import {
   newProfile,
+  type AccountStatus,
   type Candidate,
   type Interest,
   type Listing,
   type Message,
+  type Policies,
   type Profile,
 } from "../domain/model";
 
-import { authFailure, interestOutcome, rpcFailure } from "./live-errors";
+import {
+  AccountUnavailableError,
+  authFailure,
+  interestOutcome,
+  rpcFailure,
+} from "./live-errors";
 import { TrustedPhotoUploadError, uploadTrustedPhoto } from "./photo-upload";
 import {
   photoPreparationMessage,
@@ -29,6 +36,11 @@ const url = process.env.EXPO_PUBLIC_SUPABASE_URL;
 const key = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 export const mode = process.env.EXPO_PUBLIC_FLATLY_MODE;
 export const isDemo = mode === "demo";
+// Live Flatly is for phones: no browser origin is approved for photos.
+export const webUnsupported =
+  Platform.OS === "web" &&
+  mode === "live" &&
+  process.env.EXPO_PUBLIC_FLATLY_WEB_LIVE !== "1";
 const storage =
   Platform.OS === "web"
     ? {
@@ -90,12 +102,28 @@ export function client() {
     throw Error("Set Flatly mode and Supabase credentials in the environment.");
   return supabase;
 }
+let accountUnavailable: (() => void) | undefined;
+/** Runs when a request finds the account suspended, deleted or behind on terms. */
+export function onAccountUnavailable(listener: () => void) {
+  accountUnavailable = listener;
+  return () => {
+    accountUnavailable = undefined;
+  };
+}
 async function rpc<T>(
   name: string,
   args: Record<string, unknown> = {},
 ): Promise<T> {
   const { data, error, status } = await client().rpc(name, args);
-  if (error) throw rpcFailure(error, status);
+  if (error) {
+    const failure = rpcFailure(error, status);
+    if (
+      failure instanceof AccountUnavailableError ||
+      failure.message === "Accept the current terms to continue"
+    )
+      accountUnavailable?.();
+    throw failure;
+  }
   return data as T;
 }
 export async function getSession(): Promise<Session | null> {
@@ -140,6 +168,15 @@ async function withPhoto(item: Candidate): Promise<Candidate> {
       ? await downloadPhoto(item.image).catch(() => undefined)
       : undefined,
   };
+}
+async function withPhotos(item: Candidate): Promise<Candidate> {
+  const photos = await Promise.all(
+    (item.photos ?? []).map((path) =>
+      downloadPhoto(path).catch(() => undefined),
+    ),
+  );
+  const loaded = photos.filter((uri) => uri !== undefined);
+  return { ...item, image: loaded[0], photos: loaded };
 }
 export async function photo(uri: string) {
   let blob: ArrayBuffer;
@@ -202,6 +239,11 @@ export function photoUploadMessage(error: unknown): string {
   return "Couldn’t upload the room photo. Check your connection and try again.";
 }
 export const live = {
+  account: () => rpc<AccountStatus>("account_status"),
+  policies: () => rpc<Policies | null>("current_policies"),
+  async acceptPolicies(version: string) {
+    await rpc("accept_policies", { version });
+  },
   async profile() {
     const session = await getSession();
     return (
@@ -234,7 +276,7 @@ export const live = {
   },
   async candidate(id: string) {
     const item = await rpc<Candidate | null>("candidate", { ref: id });
-    return item ? withPhoto(item) : null;
+    return item ? withPhotos(item) : null;
   },
   async act(id: string, action: "save" | "pass" | "interest" | "unsave") {
     interestOutcome(
@@ -243,7 +285,6 @@ export const live = {
   },
   interests: () => rpc<Interest[]>("list_interests"),
   async decide(id: string, accept: boolean) {
-    // A rejected approval is recorded and returned as "unavailable".
     interestOutcome(
       await rpc<string>("decide_interest", { ref: id, approve: accept }),
     );

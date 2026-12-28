@@ -3,7 +3,7 @@ import { BackHandler, Keyboard, Platform, Pressable, View } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
 import { demoRoomAreas } from "../data/demo";
 import { isDemo } from "../data/live";
-import { api, useSession } from "../data/session";
+import { useSession } from "../data/session";
 import {
   amenities,
   day,
@@ -166,7 +166,7 @@ export function ProfileForm({
   mode: "onboarding" | "housing" | "preferences";
 }) {
   const router = useRouter();
-  const { save, reload } = useSession();
+  const { save } = useSession();
   const [value, set] = useState(initial);
   const [step, go] = useState(() => {
     if (mode !== "onboarding" || !initial.adult || !initial.name.trim())
@@ -434,17 +434,9 @@ export function ProfileForm({
           />
           {onboarding && (
             <Button
-              title="Sign out"
+              title="Sign out or delete account"
               tone="plain"
-              onPress={() =>
-                void action.run(async () => {
-                  await api.signOut();
-                  // The demo emits no auth event, so clear the session here;
-                  // otherwise the welcome screen redirects back to onboarding.
-                  await reload();
-                  router.replace("/");
-                })
-              }
+              onPress={() => router.push("/settings")}
             />
           )}
         </>

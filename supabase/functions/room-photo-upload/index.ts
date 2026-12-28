@@ -74,9 +74,14 @@ const handler = createPhotoUploadHandler({
     } = await userClient.auth.getUser(token);
     if (userError || !user) return { allowed: false, status: 401 };
 
-    const { data: profile, error: profileError } =
-      await userClient.rpc("my_profile");
+    const [{ data: account }, { data: profile, error: profileError }] =
+      await Promise.all([
+        userClient.rpc("account_status"),
+        userClient.rpc("my_profile"),
+      ]);
     if (
+      account?.status !== "active" ||
+      account.accepted !== true ||
       profileError ||
       !profile ||
       profile.role !== "host" ||
@@ -93,6 +98,20 @@ const handler = createPhotoUploadHandler({
     });
     if (error) throw error;
     return data === true;
+  },
+  async reclaimPhotos(owner) {
+    const { data, error } = await serviceClient.rpc("claim_unused_photos", {
+      account: owner,
+    });
+    if (error) throw error;
+    const paths = data as string[];
+    if (!paths.length) return;
+    const removal = await serviceClient.storage.from(bucket).remove(paths);
+    if (removal.error) throw removal.error;
+    const finished = await serviceClient.rpc("finish_photo_removals", {
+      paths,
+    });
+    if (finished.error) throw finished.error;
   },
   async releasePhoto(path) {
     const { error } = await serviceClient.rpc("release_room_photo", {

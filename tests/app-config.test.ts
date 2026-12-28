@@ -83,9 +83,9 @@ test("internal beta builds are pinned to staging and version locally", () => {
     };
   };
 
-  assert.equal(app.expo.version, "0.1.2");
-  assert.equal(app.expo.ios.buildNumber, "3");
-  assert.equal(app.expo.android.versionCode, 3);
+  assert.equal(app.expo.version, "0.1.3");
+  assert.equal(app.expo.ios.buildNumber, "4");
+  assert.equal(app.expo.android.versionCode, 4);
   assert.equal(eas.cli.appVersionSource, "local");
   assert.equal(eas.build.beta.autoIncrement, false);
   assert.equal(eas.build.beta.distribution, "internal");
@@ -95,4 +95,43 @@ test("internal beta builds are pinned to staging and version locally", () => {
     EXPO_PUBLIC_FLATLY_MODE: "live",
     EXPO_PUBLIC_SUPABASE_URL: "https://flatlystagingexample.supabase.co",
   });
+});
+
+test("release builds refuse staging, demo mode and missing settings", () => {
+  const names = [
+    "EAS_BUILD_PROFILE",
+    "EXPO_PUBLIC_FLATLY_MODE",
+    "EXPO_PUBLIC_SUPABASE_URL",
+    "EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
+  ] as const;
+  const previous = Object.fromEntries(
+    names.map((name) => [name, process.env[name]]),
+  );
+  const build = (values: (string | undefined)[]) => {
+    names.forEach((name, index) => {
+      const value = values[index];
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    });
+    return configure({ config: {} });
+  };
+  const key = "sb_publishable_test";
+  const own = "https://flatly-beta.supabase.co";
+  const staging = "https://flatlystagingexample.supabase.co";
+  try {
+    for (const profile of ["play-beta", "production"]) {
+      assert.deepEqual(build([profile, "live", own, key]), {});
+      assert.throws(() => build([profile, "live", staging, key]), /staging/);
+      assert.throws(() => build([profile, "demo", own, key]), /live mode/);
+      assert.throws(() => build([profile, "live", undefined, key]), /release/);
+      assert.throws(() => build([profile, "live", own, undefined]), /release/);
+    }
+    assert.deepEqual(build(["beta", "live", staging, key]), {});
+  } finally {
+    for (const name of names) {
+      const value = previous[name];
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
 });

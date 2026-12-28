@@ -84,8 +84,24 @@ export type Candidate = {
   room: Room;
   available: string;
   image?: string;
+  /** Every published photo. Only the detail view has them. */
+  photos?: string[];
   listing?: Listing;
   fit: Fit;
+};
+export type Policies = {
+  version: string;
+  terms: string;
+  privacy: string;
+  rules: string;
+  support: string;
+};
+export type AccountStatus = {
+  status: "active" | "suspended" | "deleted";
+  /** The report category behind a suspension. */
+  reason?: string | null;
+  policies: Policies | null;
+  accepted: boolean;
 };
 export type Interest = {
   id: string;

@@ -5,11 +5,13 @@ import {
   day,
   newListing,
   newProfile,
+  type AccountStatus,
   type Answers,
   type Candidate,
   type Interest,
   type Listing,
   type Message,
+  type Policies,
   type Profile,
 } from "../domain/model";
 
@@ -238,6 +240,13 @@ export function createDemo(
     async auth() {
       return (await read()).active;
     },
+    async account(): Promise<AccountStatus> {
+      return { status: "active", policies: null, accepted: true };
+    },
+    async policies(): Promise<Policies | null> {
+      return null;
+    },
+    async acceptPolicies(_version: string) {},
     signIn: () =>
       change((s) => {
         s.active = true;

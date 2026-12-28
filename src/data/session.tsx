@@ -7,9 +7,15 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import type { Profile } from "../domain/model";
+import type { AccountStatus, Profile } from "../domain/model";
 import { demo } from "./demo";
-import { getSession, isDemo, live, supabase } from "./live";
+import {
+  getSession,
+  isDemo,
+  live,
+  onAccountUnavailable,
+  supabase,
+} from "./live";
 
 export const api = isDemo ? demo : live;
 export const errorText = (value: unknown) =>
@@ -17,6 +23,8 @@ export const errorText = (value: unknown) =>
 
 type State = {
   profile: Profile | null;
+  /** Set while the signed-in person is suspended or must accept the policies. */
+  gate: AccountStatus | null;
   loading: boolean;
   error: string;
   reload: () => Promise<void>;
@@ -25,6 +33,7 @@ type State = {
 const Context = createContext<State | null>(null);
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<Profile | null>(null);
+  const [gate, setGate] = useState<AccountStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const revision = useRef(0);
@@ -36,8 +45,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         return;
       }
       const active = isDemo ? await demo.auth() : await getSession();
-      const next = active ? await api.profile() : null;
+      const account = active ? await api.account() : null;
+      const open = account?.status === "active" && account.accepted;
+      const next = open ? await api.profile() : null;
       if (request !== revision.current) return;
+      setGate(open ? null : account);
       setProfile(next);
       setError("");
     } catch (e) {
@@ -54,13 +66,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       if (event === "SIGNED_OUT") {
         revision.current++;
         setProfile(null);
+        setGate(null);
         setError("");
         setLoading(false);
       } else if (event === "SIGNED_IN" || event === "USER_UPDATED") {
         setTimeout(() => void reload(), 0);
       }
     });
+    const unwatch = onAccountUnavailable(() => void reload());
     return () => {
+      unwatch();
       clearTimeout(initial);
       subscription?.data.subscription.unsubscribe();
     };
@@ -71,7 +86,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     if (request === revision.current) setProfile(value);
   }
   return (
-    <Context.Provider value={{ profile, loading, error, reload, save }}>
+    <Context.Provider value={{ profile, gate, loading, error, reload, save }}>
       {children}
     </Context.Provider>
   );

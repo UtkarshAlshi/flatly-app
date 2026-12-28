@@ -14,9 +14,16 @@ const publicRpcMessages = new Set([
   "Check your housing details and confirm you are 18 or over",
   "Finish a host profile to publish a room",
   "Check your room details and photos",
+  "Accept the current terms to continue",
+  "The terms changed. Read the new version before you continue.",
 ]);
 
+/** The signed-in account itself is suspended or deleted. */
+export class AccountUnavailableError extends Error {}
+
 export function rpcFailure(error: ServiceFailure, status: number): Error {
+  if (error.code === "42501" && error.message === "Account unavailable")
+    return new AccountUnavailableError(error.message);
   if (
     (error.code === "P0001" || error.code === "42501") &&
     error.message &&
@@ -36,6 +43,14 @@ export function authFailure(error: ServiceFailure, verifying = false): Error {
     return new Error(
       "Too many requests. Wait before asking for another code or trying again.",
     );
+  if (error.code === "otp_disabled" || error.code === "user_not_found")
+    return new Error(
+      "We couldn’t find an account for that email. Check the address or create an account.",
+    );
+  if (error.code === "signup_disabled")
+    return new Error("Flatly isn’t accepting new accounts right now.");
+  if (error.code === "email_address_invalid")
+    return new Error("Enter a valid email address.");
   if (verifying && error.code === "otp_expired")
     return new Error(
       "That code is invalid or expired. Request a new code and try again.",
@@ -48,12 +63,11 @@ export function authFailure(error: ServiceFailure, verifying = false): Error {
 }
 
 /**
- * `act_on_candidate` and `decide_interest` commit a rejected interest or
- * approval as a recorded attempt and return "unavailable" instead of raising,
- * so the attempt counts toward the daily limit. The client still presents it
- * as the same generic failure.
+ * Accepting a request that no longer fits both people returns "unavailable"
+ * and removes it from the list. A new interest never reports this: the server
+ * answers it like any other pending request.
  */
 export function interestOutcome(result: unknown): void {
   if (result === "unavailable")
-    throw new Error("Interest unavailable for this result");
+    throw new Error("This request is no longer available.");
 }

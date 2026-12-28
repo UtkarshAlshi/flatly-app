@@ -26,6 +26,7 @@ const dependencies = (
   codec: { decode: () => decoded, encode: () => jpeg },
   authorize: async () => ({ allowed: true, userId: owner }),
   reservePhoto: async () => true,
+  reclaimPhotos: async () => undefined,
   releasePhoto: async () => undefined,
   upload: async () => undefined,
   randomUUID: () => object,
@@ -297,4 +298,37 @@ test("a full quota rejects before the body is read or decoded", async () => {
   );
   assert.equal((await handler(request())).status, 409);
   assert.equal(decodedBody, false);
+});
+
+test("a full quota removes the owner's unused photos and tries once more", async () => {
+  const events: string[] = [];
+  let full = true;
+  const handler = (reclaim: () => Promise<void>) =>
+    createPhotoUploadHandler(
+      dependencies({
+        reservePhoto: async () => {
+          events.push("reserve");
+          return !full;
+        },
+        reclaimPhotos: async (account) => {
+          events.push(`reclaim ${account}`);
+          await reclaim();
+        },
+      }),
+    );
+  const freed = handler(async () => {
+    full = false;
+  });
+  assert.equal((await freed(request())).status, 201);
+  assert.deepEqual(events, ["reserve", `reclaim ${owner}`, "reserve"]);
+
+  full = true;
+  events.length = 0;
+  const failing = handler(async () => {
+    throw new Error("sensitive storage failure");
+  });
+  const response = await failing(request());
+  assert.equal(response.status, 409);
+  assert.equal((await response.text()).includes("sensitive"), false);
+  assert.equal(events.length, 3);
 });

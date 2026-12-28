@@ -6,6 +6,9 @@ enabled = false
 [auth.email]
 enable_signup = true
 enable_confirmations = true
+# The app accepts exactly six digits.
+otp_length = 6
+otp_expiry = 600
 
 [auth.email.template.magic_link]
 subject = "Your Flatly sign-in code"

@@ -2,6 +2,9 @@ export const TRUSTED_PHOTO_MAX_BYTES = 5_000_000;
 export const TRUSTED_PHOTO_MAX_WIDTH = 4_096;
 export const TRUSTED_PHOTO_MAX_HEIGHT = 4_096;
 export const TRUSTED_PHOTO_MAX_PIXELS = 12_000_000;
+// The server accepts more, but photos are never cached, so every view of a room
+// downloads them again. This is sharp on any phone at a fraction of the bytes.
+export const ROOM_PHOTO_TARGET_EDGE = 1_600;
 export const TRUSTED_PHOTO_JPEG_QUALITIES = [0.82, 0.74, 0.66] as const;
 
 export type PhotoDimensions = { width: number; height: number };
@@ -49,9 +52,8 @@ export function fitTrustedPhotoDimensions(
   const { width, height } = dimensions;
   const scale = Math.min(
     1,
-    TRUSTED_PHOTO_MAX_WIDTH / width,
-    TRUSTED_PHOTO_MAX_HEIGHT / height,
-    Math.sqrt(TRUSTED_PHOTO_MAX_PIXELS / (width * height)),
+    ROOM_PHOTO_TARGET_EDGE / width,
+    ROOM_PHOTO_TARGET_EDGE / height,
   );
   return {
     width: Math.max(1, Math.floor(width * scale)),

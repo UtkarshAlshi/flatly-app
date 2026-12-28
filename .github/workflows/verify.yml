@@ -24,3 +24,6 @@ jobs:
           version: latest
       - run: supabase start
       - run: supabase test db
+      - run: node scripts/test-database-races.mjs
+        env:
+          FLATLY_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
