@@ -359,10 +359,13 @@ export function Discovery({ saved = false }: { saved?: boolean }) {
               {item.room === "private" ? "Private room" : "Shared room"} ·{" "}
               {formatDay(item.available)}
             </Copy>
-            <Copy numberOfLines={2}>
-              {item.listing ? item.name + " · " : ""}
-              {item.about}
-            </Copy>
+            {!!(item.listing || item.about) && (
+              <Copy numberOfLines={2}>
+                {[item.listing && item.name, item.about]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </Copy>
+            )}
             <View style={styles.wrap}>
               {item.fit.details.slice(0, 3).map((x) => (
                 <Chip key={x.label} label={x.label} />

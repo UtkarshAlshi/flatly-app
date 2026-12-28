@@ -93,7 +93,7 @@ export default function Candidate() {
         <Copy kind="sub">
           {listing ? "About the room" : "About " + item.name}
         </Copy>
-        <Copy>{listing?.about ?? item.about}</Copy>
+        <Copy>{(listing?.about ?? item.about) || "No description yet."}</Copy>
         {listing && (
           <>
             <Copy kind="label">

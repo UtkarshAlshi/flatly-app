@@ -155,3 +155,13 @@ test("a private dealbreaker produces generic copy and preserves eligible shared 
   assert.equal(summary.worksWell.length, essentials.length - 1);
   assert.doesNotMatch(JSON.stringify(summary), /smok|allowed|non-negotiable/i);
 });
+
+test("today follows the date in India, not UTC", (t) => {
+  t.mock.timers.enable({ apis: ["Date"] });
+  // 00:15 on 29 December in Pune is still 28 December in UTC.
+  t.mock.timers.setTime(Date.parse("2026-12-28T18:45:00Z"));
+  assert.equal(day(), "2026-12-29");
+  assert.equal(day(3), "2027-01-01");
+  t.mock.timers.setTime(Date.parse("2026-12-28T18:29:59Z"));
+  assert.equal(day(), "2026-12-28");
+});
