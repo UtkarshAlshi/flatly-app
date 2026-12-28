@@ -1,6 +1,5 @@
 import { useFocusEffect } from "expo-router";
 import { useCallback, useRef, useState } from "react";
-import { AppState } from "react-native";
 import { errorText } from "../data/session";
 /** Loads on focus. With `pollMs`, also updates quietly while focused. */
 export function useLoad<T>(load: () => Promise<T>, pollMs?: number) {
@@ -8,10 +7,8 @@ export function useLoad<T>(load: () => Promise<T>, pollMs?: number) {
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
   const version = useRef(0);
-  const refreshing = useRef(false);
   const refresh = useCallback(async () => {
     const request = ++version.current;
-    refreshing.current = true;
     setBusy(true);
     setError("");
     try {
@@ -20,16 +17,13 @@ export function useLoad<T>(load: () => Promise<T>, pollMs?: number) {
     } catch (e) {
       if (request === version.current) setError(errorText(e));
     } finally {
-      if (request === version.current) {
-        refreshing.current = false;
-        setBusy(false);
-      }
+      if (request === version.current) setBusy(false);
     }
   }, [load]);
   // No spinner, and a failure keeps what is already on screen.
   const poll = useCallback(async () => {
-    if (refreshing.current || AppState.currentState === "background") return;
-    const request = ++version.current;
+    // Runs beside a refresh, so one stuck request cannot stop the updates.
+    const request = version.current;
     try {
       const next = await load();
       if (request !== version.current) return;
@@ -46,7 +40,6 @@ export function useLoad<T>(load: () => Promise<T>, pollMs?: number) {
       return () => {
         if (timer) clearInterval(timer);
         version.current++;
-        refreshing.current = false;
       };
     }, [refresh, poll, pollMs]),
   );

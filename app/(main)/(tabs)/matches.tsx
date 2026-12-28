@@ -2,7 +2,7 @@ import { useCallback } from "react";
 import { useRouter } from "expo-router";
 import { RefreshControl, View } from "react-native";
 import { isDemo } from "../../../src/data/live";
-import { api } from "../../../src/data/session";
+import { api, useSession } from "../../../src/data/session";
 import {
   Button,
   Card,
@@ -14,6 +14,7 @@ import {
   Page,
   styles,
 } from "../../../src/ui/kit";
+import type { Interest } from "../../../src/domain/model";
 import { useAction, useLoad } from "../../../src/ui/remote";
 export default function Matches() {
   const router = useRouter();
@@ -22,6 +23,10 @@ export default function Matches() {
     8000,
   );
   const action = useAction();
+  const { profile } = useSession();
+  // For the room's owner, the candidate is the person rather than a room.
+  const ownRoom = (i: Interest) =>
+    i.candidate ? i.candidate === i.person : profile?.role === "host";
   return (
     <Page
       tab
@@ -81,7 +86,9 @@ export default function Matches() {
               }
             />
           </View>
-          <Copy>{i.title}</Copy>
+          <Copy>
+            {(ownRoom(i) ? "Your room · " : "Their room · ") + i.title}
+          </Copy>
           {!isDemo && !i.incoming && i.status === "pending" && (
             <Copy kind="small">
               You’ll be connected if they’re interested too and you both meet

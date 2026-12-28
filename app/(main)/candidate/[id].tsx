@@ -3,7 +3,7 @@ import { useCallback } from "react";
 import { View } from "react-native";
 import { isDemo } from "../../../src/data/live";
 import { api } from "../../../src/data/session";
-import { formatDay, money } from "../../../src/domain/model";
+import { day, formatDay, money } from "../../../src/domain/model";
 import { compatibilitySummary } from "../../../src/features/compatibility-summary";
 import { CandidatePhoto } from "../../../src/features/discovery";
 import {
@@ -100,8 +100,10 @@ export default function Candidate() {
               {money(listing.rent)} per month · {money(listing.deposit)} deposit
             </Copy>
             <Copy>
-              {listing.furnishing} · {listing.occupancy} occupants · From{" "}
-              {formatDay(listing.available)}
+              {listing.furnishing} · {listing.occupancy} occupants ·{" "}
+              {listing.available <= day()
+                ? "Available now"
+                : "From " + formatDay(listing.available)}
             </Copy>
             <View style={styles.wrap}>
               {listing.amenities.map((a) => (
@@ -135,7 +137,7 @@ export default function Candidate() {
                   : "Based on answers you both shared."
                 : isDemo
                   ? "More answers from both people are needed."
-                  : "An estimate needs more mutually shared answers."}
+                  : "You both need to share your answers and what you expect on at least four main topics. You can do this in Living preferences."}
           </Copy>
         </Card>
       </View>

@@ -18,7 +18,9 @@ export function compatibilitySummary(fit: Fit, demo: boolean) {
       ? "Requirements don’t line up"
       : (band ??
         (score === null
-          ? "Not enough answers for an estimate"
+          ? demo
+            ? "Not enough answers for an estimate"
+            : "Not enough shared answers"
           : `${score}% compatibility estimate`)),
     hasEstimate: score !== null || band !== null,
     worksWell: fit.details.filter((detail) => detail.score === 100),

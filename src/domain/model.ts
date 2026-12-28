@@ -143,6 +143,9 @@ export const formatDay = (value: string) =>
         timeZone: "UTC",
       }).format(new Date(value))
     : "Flexible";
+/** A start date that has arrived reads as `now` instead of a past date. */
+export const startDay = (value: string, now: string) =>
+  isDay(value) && value <= day() ? now : formatDay(value);
 export const newProfile = (id = ""): Profile => ({
   id,
   name: "",
