@@ -83,9 +83,9 @@ test("internal beta builds are pinned to staging and version locally", () => {
     };
   };
 
-  assert.equal(app.expo.version, "0.1.3");
-  assert.equal(app.expo.ios.buildNumber, "4");
-  assert.equal(app.expo.android.versionCode, 4);
+  assert.equal(app.expo.version, "0.1.4");
+  assert.equal(app.expo.ios.buildNumber, "5");
+  assert.equal(app.expo.android.versionCode, 5);
   assert.equal(eas.cli.appVersionSource, "local");
   assert.equal(eas.build.beta.autoIncrement, false);
   assert.equal(eas.build.beta.distribution, "internal");

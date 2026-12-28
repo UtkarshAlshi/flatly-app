@@ -123,8 +123,12 @@ export type Message = {
   at: string;
   cursor?: string;
 };
+// Flatly serves Pune, so "today" is the date in India (UTC+5:30, no DST).
+const indiaOffset = 5.5 * 3_600_000;
 export const day = (offset = 0) =>
-  new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+  new Date(Date.now() + indiaOffset + offset * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
 export const isDay = (value: string) =>
   /^\d{4}-\d{2}-\d{2}$/.test(value) &&
   !Number.isNaN(Date.parse(value)) &&

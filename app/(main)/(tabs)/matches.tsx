@@ -17,7 +17,10 @@ import {
 import { useAction, useLoad } from "../../../src/ui/remote";
 export default function Matches() {
   const router = useRouter();
-  const load = useLoad(useCallback(() => api.interests(), []));
+  const load = useLoad(
+    useCallback(() => api.interests(), []),
+    8000,
+  );
   const action = useAction();
   return (
     <Page
