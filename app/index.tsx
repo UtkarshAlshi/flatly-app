@@ -3,11 +3,14 @@ import { Image, View, useWindowDimensions } from "react-native";
 import { isDemo } from "../src/data/live";
 import { useSession } from "../src/data/session";
 import { images } from "../src/data/visuals";
+import { AccountGate } from "../src/features/policies";
 import { Button, Copy, Icon, Notice, Page, c, styles } from "../src/ui/kit";
 export default function Welcome() {
   const { width } = useWindowDimensions();
   const router = useRouter();
-  const { profile, loading, error, reload } = useSession();
+  const { profile, gate, loading, error, reload } = useSession();
+
+  if (gate) return <AccountGate gate={gate} />;
   if (profile)
     return <Redirect href={profile.complete ? "/discover" : "/onboarding"} />;
   return (

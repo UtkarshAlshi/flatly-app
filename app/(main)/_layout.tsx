@@ -1,14 +1,16 @@
 import { Redirect, Stack } from "expo-router";
 import { useSession } from "../../src/data/session";
+import { AccountGate } from "../../src/features/policies";
 import { Button, Notice, Page, c } from "../../src/ui/kit";
 export default function Main() {
-  const { profile, loading, error, reload } = useSession();
+  const { profile, gate, loading, error, reload } = useSession();
   if (loading)
     return (
       <Page>
         <Notice body="Opening Flatly…" />
       </Page>
     );
+  if (gate) return <AccountGate gate={gate} />;
   if (error && !profile)
     return (
       <Page>

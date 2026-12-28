@@ -25,11 +25,11 @@ test("live failures show static feedback without exposing server details", () =>
   assert.match(authFailure({ status: 429 }).message, /Too many requests/);
 });
 
-test("a rejected interest keeps the same generic failure as before", async () => {
+test("only an unavailable outcome is shown as a failure", async () => {
   const { interestOutcome } = await import("../src/data/live-errors");
   assert.throws(
     () => interestOutcome("unavailable"),
-    /^Error: Interest unavailable for this result$/,
+    /^Error: This request is no longer available\.$/,
   );
   for (const accepted of ["sent", "accepted", "pending", null, undefined])
     assert.doesNotThrow(() => interestOutcome(accepted));
@@ -63,8 +63,27 @@ test("a rejected approval shows the same generic failure", async () => {
   const { interestOutcome } = await import("../src/data/live-errors");
   assert.throws(
     () => interestOutcome("unavailable"),
-    /Interest unavailable for this result/,
+    /This request is no longer available/,
   );
   for (const decided of ["accepted", "declined"])
     assert.doesNotThrow(() => interestOutcome(decided));
+});
+
+test("sign-in explains a missing account and closed sign-ups", () => {
+  assert.match(
+    authFailure({ code: "otp_disabled", status: 422 }).message,
+    /create an account/,
+  );
+  assert.match(
+    authFailure({ code: "signup_disabled", status: 422 }).message,
+    /new accounts/,
+  );
+});
+
+test("a suspended account is distinct from a missing report target", async () => {
+  const { AccountUnavailableError } = await import("../src/data/live-errors");
+  const failure = (code: string) =>
+    rpcFailure({ code, message: "Account unavailable" }, 403);
+  assert.ok(failure("42501") instanceof AccountUnavailableError);
+  assert.ok(!(failure("P0001") instanceof AccountUnavailableError));
 });

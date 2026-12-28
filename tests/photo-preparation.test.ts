@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   PhotoPreparationError,
+  ROOM_PHOTO_TARGET_EDGE,
   TRUSTED_PHOTO_JPEG_QUALITIES,
   TRUSTED_PHOTO_MAX_BYTES,
   TRUSTED_PHOTO_MAX_HEIGHT,
@@ -50,36 +51,39 @@ test("client preparation limits stay aligned with the trusted uploader", () => {
   assert.equal(TRUSTED_PHOTO_MAX_WIDTH, PHOTO_MAX_WIDTH);
   assert.equal(TRUSTED_PHOTO_MAX_HEIGHT, PHOTO_MAX_HEIGHT);
   assert.equal(TRUSTED_PHOTO_MAX_PIXELS, PHOTO_MAX_PIXELS);
+  assert.ok(ROOM_PHOTO_TARGET_EDGE <= PHOTO_MAX_WIDTH);
+  assert.ok(ROOM_PHOTO_TARGET_EDGE <= PHOTO_MAX_HEIGHT);
+  assert.ok(ROOM_PHOTO_TARGET_EDGE ** 2 <= PHOTO_MAX_PIXELS);
 });
 
-test("resizes a full-resolution 4032x3024 JPEG into the server pixel envelope", async () => {
+test("resizes a full-resolution 4032x3024 JPEG to the room photo target", async () => {
   const { fake, resized, qualities } = processor({
     width: 4032,
     height: 3024,
   });
   const bytes = await prepareTrustedPhoto("photo.jpg", fake);
   assert.equal(bytes.byteLength, 512_000);
-  assert.deepEqual(resized, [{ width: 4000, height: 3000 }]);
+  assert.deepEqual(resized, [{ width: 1600, height: 1200 }]);
   assert.deepEqual(qualities, [TRUSTED_PHOTO_JPEG_QUALITIES[0]]);
   assert.ok(photoDimensionsAllowed(resized[0]));
 });
 
 test("constrains oversized landscape, portrait and square dimensions", () => {
   assert.deepEqual(fitTrustedPhotoDimensions({ width: 8000, height: 1000 }), {
-    width: 4096,
-    height: 512,
+    width: 1600,
+    height: 200,
   });
   assert.deepEqual(fitTrustedPhotoDimensions({ width: 1000, height: 8000 }), {
-    width: 512,
-    height: 4096,
+    width: 200,
+    height: 1600,
   });
   assert.deepEqual(fitTrustedPhotoDimensions({ width: 3024, height: 4032 }), {
-    width: 3000,
-    height: 4000,
+    width: 1200,
+    height: 1600,
   });
   assert.deepEqual(fitTrustedPhotoDimensions({ width: 5000, height: 5000 }), {
-    width: 3464,
-    height: 3464,
+    width: 1600,
+    height: 1600,
   });
 });
 
@@ -92,12 +96,15 @@ test("keeps an ordinary valid image at its decoded orientation and size", async 
 test("uses bounded compression and one downscale rather than uploading too many bytes", async () => {
   const { fake, resized, qualities } = processor(
     { width: 4000, height: 3000 },
-    (image) => (image.width === 4000 ? TRUSTED_PHOTO_MAX_BYTES + 1 : 900_000),
+    (image) => (image.width === 1600 ? TRUSTED_PHOTO_MAX_BYTES + 1 : 900_000),
   );
   const bytes = await prepareTrustedPhoto("detailed.jpg", fake);
   assert.equal(bytes.byteLength, 900_000);
   assert.deepEqual(qualities, [...TRUSTED_PHOTO_JPEG_QUALITIES, 0.82]);
-  assert.deepEqual(resized, [{ width: 3400, height: 2550 }]);
+  assert.deepEqual(resized, [
+    { width: 1600, height: 1200 },
+    { width: 1360, height: 1020 },
+  ]);
 });
 
 test("sanitizes processing failures and rejects invalid dimensions", async () => {

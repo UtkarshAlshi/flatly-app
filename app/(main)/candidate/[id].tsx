@@ -81,6 +81,14 @@ export default function Candidate() {
       <Card style={{ padding: 0, overflow: "hidden" }}>
         <CandidatePhoto item={item} showCompatibility={false} />
       </Card>
+      {item.photos?.slice(1).map((uri, index) => (
+        <Card key={index} style={{ padding: 0, overflow: "hidden" }}>
+          <CandidatePhoto
+            item={{ ...item, image: uri }}
+            showCompatibility={false}
+          />
+        </Card>
+      ))}
       <Card>
         <Copy kind="sub">
           {listing ? "About the room" : "About " + item.name}

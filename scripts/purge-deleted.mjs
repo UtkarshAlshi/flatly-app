@@ -46,3 +46,9 @@ for (const id of accounts) {
   }
 }
 console.log(`Purged ${removed} of ${accounts.length} queued accounts.`);
+
+// Retention periods are in the flatly.retention table.
+const records = checked(await client.rpc("purge_moderation_records"));
+console.log(
+  `Cleared the content of ${records.reports} reports, ${records.cases} case records and ${records.emails} email records.`,
+);

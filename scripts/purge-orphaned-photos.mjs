@@ -27,16 +27,28 @@ if (!confirmed) {
       "Set FLATLY_ORPHAN_PURGE=delete to remove them.",
   );
 } else {
+  // Claim each batch first. A claimed photo can no longer be saved to a
+  // listing, so nothing is deleted while it is being used again.
   let removed = 0;
-  for (let i = 0; i < paths.length; i += 100) {
-    const batch = paths.slice(i, i + 100);
-    const result = await client.storage.from("room-photos").remove(batch);
-    if (result.error) {
-      console.error(`Removal stopped after ${removed} photos.`);
+  while (true) {
+    const claim = await client.rpc("claim_unused_photos", {
+      min_age: `${hours} hours`,
+    });
+    const batch = /** @type {string[] | null} */ (claim.data);
+    if (!claim.error && !batch?.length) break;
+    const result =
+      claim.error ??
+      (await client.storage.from("room-photos").remove(batch)).error;
+    const finished =
+      !result && (await client.rpc("finish_photo_removals", { paths: batch }));
+    if (!finished || finished.error || !finished.data) {
+      console.error(
+        `Removal stopped after ${removed} photos. Run it again to resume.`,
+      );
       process.exitCode = 1;
       break;
     }
-    removed += batch.length;
+    removed += finished.data;
   }
-  console.log(`Removed ${removed} of ${paths.length} unreferenced photos.`);
+  console.log(`Removed ${removed} unreferenced photos.`);
 }

@@ -79,6 +79,12 @@ export default function Matches() {
             />
           </View>
           <Copy>{i.title}</Copy>
+          {!isDemo && !i.incoming && i.status === "pending" && (
+            <Copy kind="small">
+              You’ll be connected if they’re interested too and you both meet
+              each other’s requirements.
+            </Copy>
+          )}
           {!!i.preview && (
             <Copy numberOfLines={2} kind={i.unread ? "label" : "small"}>
               {i.unread ? "Unread · " : ""}

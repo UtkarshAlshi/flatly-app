@@ -19,6 +19,11 @@ export type PhotoUploadDependencies = {
    * `reserve_room_photo` RPC, which serializes reservations per owner.
    */
   reservePhoto(owner: string, path: string): Promise<boolean>;
+  /**
+   * Deletes the owner's photos that no listing has used for a day, so replaced
+   * photos do not fill the quota for good.
+   */
+  reclaimPhotos(owner: string): Promise<void>;
   /** Drops a reservation. Best-effort: unreleased ones expire server-side. */
   releasePhoto(path: string): Promise<void>;
   upload(path: string, bytes: Uint8Array): Promise<void>;
@@ -168,7 +173,12 @@ export const createPhotoUploadHandler =
     // uploads cannot all pass a quota check and then exceed the limit.
     const path = createOwnedPhotoPath(actor.userId, dependencies.randomUUID());
     try {
-      if (!(await dependencies.reservePhoto(actor.userId, path))) {
+      let reserved = await dependencies.reservePhoto(actor.userId, path);
+      if (!reserved) {
+        await dependencies.reclaimPhotos(actor.userId).catch(() => undefined);
+        reserved = await dependencies.reservePhoto(actor.userId, path);
+      }
+      if (!reserved) {
         return json(
           409,
           { error: "Photo limit reached" },

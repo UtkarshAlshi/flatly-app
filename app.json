@@ -3,12 +3,13 @@
     "name": "Flatly",
     "slug": "flatly",
     "scheme": "flatly",
-    "version": "0.1.2",
+    "version": "0.1.3",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "plugins": [
       "expo-router",
       "expo-secure-store",
+      ["expo-build-properties", { "ios": { "enableSceneSupport": true } }],
       [
         "expo-image-picker",
         {
@@ -19,12 +20,17 @@
     ],
     "ios": {
       "bundleIdentifier": "app.flatly.mobile",
-      "buildNumber": "3",
+      "buildNumber": "4",
       "supportsTablet": false
     },
     "android": {
       "package": "app.flatly.mobile",
-      "versionCode": 3,
+      "versionCode": 4,
+      "blockedPermissions": [
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE"
+      ],
       "softwareKeyboardLayoutMode": "resize"
     },
     "web": {

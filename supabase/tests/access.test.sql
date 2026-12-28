@@ -54,6 +54,7 @@ declare
   a constant uuid:='aaaaaaaa-0000-4000-a000-000000000001';
   b constant uuid:='bbbbbbbb-0000-4000-a000-000000000002';
   c constant uuid:='cccccccc-0000-4000-a000-000000000003';
+  d constant uuid:='dddddddd-0000-4000-a000-000000000004';
   profile_a jsonb:=pg_temp.fixture('Seeker','seeker');
   profile_b jsonb:=pg_temp.fixture('Host','host');
   profile_c jsonb:=pg_temp.fixture('Unrelated','seeker');
@@ -162,6 +163,8 @@ begin
   baseline:=public.browse('discover');
   perform pg_temp.require(jsonb_array_length(baseline)=2,'two rooms for ranking check');
   detail:=public.candidate(room_id);
+  perform pg_temp.require(detail->'photos'=jsonb_build_array(path) and baseline->0->'photos' is null,
+    'only the detail view lists every published photo');
   perform pg_temp.require(detail->>'image'=path and detail->'fit'->'conflicts'='[]'::jsonb,
     'published candidate path equals the object key and has no housing conflicts');
   perform set_config('request.jwt.claim.sub',b::text,true);
@@ -171,12 +174,48 @@ begin
     'private hard-answer edit changes neither discovery nor candidate projection');
   perform pg_temp.require(jsonb_array_length(public.browse('saved'))=1 and flatly.can_read_photo(a,path),
     'saved and photo eligibility are independent of private questionnaire data');
-  perform pg_temp.require(public.act_on_candidate(room_id,'interest')='unavailable',
-    'private dealbreaker rejects a new interest with the generic status');
-  perform pg_temp.require(public.list_interests()='[]'::jsonb,'no request on rejected eligibility');
+  -- A held interest looks exactly like a delivered one to its sender.
+  perform pg_temp.require(public.act_on_candidate(room_id,'interest')='sent',
+    'private dealbreaker is not disclosed to the sender');
+  perform pg_temp.require(public.act_on_candidate(room_id,'interest')='pending','held replay reports pending');
+  perform pg_temp.require(jsonb_array_length(public.list_interests())=1
+    and public.list_interests()->0->>'status'='pending' and not (public.list_interests()->0->>'incoming')::boolean,
+    'sender sees a held interest as an ordinary pending request');
+  connection:=(public.list_interests()->0->>'id')::uuid;
+  perform set_config('request.jwt.claim.sub',b::text,true);
+  perform pg_temp.require(public.list_interests()='[]'::jsonb,'recipient never sees a held interest');
+  perform pg_temp.denied(format('select public.decide_interest(%L,true)',connection));
+  perform pg_temp.denied(format('select public.decide_interest(%L,false)',connection));
+  perform pg_temp.require(exists(select from jsonb_array_elements(public.browse('discover')) x where x->>'id'=a::text),
+    'a held interest does not change what the recipient discovers');
+  -- The recipient taps Interested too: still no difference from a first send.
+  perform pg_temp.require(public.act_on_candidate(a,'interest')='sent','recipient interest while held looks sent');
+  perform pg_temp.require(public.act_on_candidate(a,'interest')='pending','recipient replay looks pending');
+  perform pg_temp.require(jsonb_array_length(public.list_interests())=1
+    and not (public.list_interests()->0->>'incoming')::boolean,'recipient sees only their own outgoing request');
+  perform public.act_on_candidate(a,'save');
+  perform pg_temp.require(not exists(select from jsonb_array_elements(public.browse('discover')) x where x->>'id'=a::text),
+    'recipient outgoing request is hidden from discovery like any other');
+  perform pg_temp.require(public.act_on_candidate(a,'interest')='pending','saving does not reset the request');
+  -- Both asked, and the answers now fit: the next ask connects them.
+  perform public.save_profile(profile_b);
+  perform pg_temp.require(public.list_interests()->0->>'status'='pending','an answer edit alone changes nothing');
+  perform pg_temp.require(public.act_on_candidate(a,'interest')='accepted','mutual held interest connects once it fits');
+  perform pg_temp.require(public.list_interests()->0->>'status'='accepted','mutual interest is connected');
+  reset role;
+  delete from flatly.interests where id=connection;
+  perform pg_temp.require((select count(*) from flatly.contact_attempts where sender=a)=2
+    and (select count(*) from flatly.contact_attempts where sender=b)=4,'every ask spends the budget, held or not');
+  delete from flatly.contact_attempts;
+  delete from flatly.actions where action='interest';
+  set local role authenticated;
+  perform public.save_profile(jsonb_set(profile_b,'{answers,smoke}', '{"habit":"Allowed","wants":"Allowed","importance":"essential","share":false}'));
+  perform set_config('request.jwt.claim.sub',a::text,true);
+  -- One held interest is left in place, then delivered by the sender's own retry.
+  perform pg_temp.require(public.act_on_candidate(room_id,'interest')='sent','held again');
   reset role;
   perform pg_temp.require((select count(*) from flatly.contact_attempts where sender=a and not accepted)=1,
-    'rejected contact attempt is recorded durably');
+    'an ask that does not fit is recorded durably');
   set local role authenticated;
   perform set_config('request.jwt.claim.sub',b::text,true);
   perform public.save_profile(profile_b);
@@ -188,7 +227,13 @@ begin
   perform pg_temp.require(exists(select from storage.objects where bucket_id='room-photos' and name=path),
     'absence of a disclosed compatibility band does not block photo access');
   perform public.save_profile(profile_a);
-  perform pg_temp.require(public.act_on_candidate(room_id,'interest')='sent','eligible interest is sent');
+  perform set_config('request.jwt.claim.sub',b::text,true);
+  perform pg_temp.require(public.list_interests()='[]'::jsonb,'held interest stays hidden until the sender asks again');
+  perform set_config('request.jwt.claim.sub',a::text,true);
+  perform pg_temp.require(public.act_on_candidate(room_id,'interest')='pending','delivering a held interest is silent to the sender');
+  perform set_config('request.jwt.claim.sub',b::text,true);
+  perform pg_temp.require((public.list_interests()->0->>'incoming')::boolean,'the recipient now sees the request');
+  perform set_config('request.jwt.claim.sub',a::text,true);
   perform pg_temp.require(public.act_on_candidate(room_id,'interest')='pending','replayed interest reports its status');
   perform pg_temp.require(jsonb_array_length(public.list_interests())=1,'duplicate interest prevented');
   connection:=(public.list_interests()->0->>'id')::uuid;
@@ -230,7 +275,24 @@ begin
   perform public.save_profile(jsonb_set(profile_b,'{answers,smoke}', '{"habit":"Allowed","wants":"Allowed","importance":"essential","share":false}'));
   perform pg_temp.require(public.decide_interest(connection,true)='unavailable',
     'private dealbreaker rejects approval with the generic status');
-  perform pg_temp.require(public.list_interests()->0->>'status'='pending','consent remains pending on rejection');
+  perform pg_temp.require(public.list_interests()='[]'::jsonb,'a request that no longer fits leaves the recipient list');
+  perform pg_temp.denied(format('select public.decide_interest(%L,true)',connection));
+  perform set_config('request.jwt.claim.sub',a::text,true);
+  perform pg_temp.require(public.list_interests()->0->>'status'='pending','sender still sees it as pending');
+  perform set_config('request.jwt.claim.sub',b::text,true);
+  -- The recipient knows this person asked, so even a fitting edit must not
+  -- answer them; only the sender asking again can.
+  perform public.save_profile(profile_b);
+  perform pg_temp.require(public.act_on_candidate(a,'interest')='sent' and public.act_on_candidate(a,'interest')='pending',
+    'recipient cannot re-test a request they already failed to accept');
+  reset role;
+  update flatly.interests set wanted_at=null where id=connection;
+  delete from flatly.contact_attempts where sender=b and accepted;
+  set local role authenticated;
+  perform set_config('request.jwt.claim.sub',a::text,true);
+  perform public.act_on_candidate(room_id,'interest');
+  perform set_config('request.jwt.claim.sub',b::text,true);
+  perform pg_temp.require((public.list_interests()->0->>'incoming')::boolean,'sender retry delivers it again');
   reset role;
   perform pg_temp.require((select count(*) from flatly.contact_attempts where sender=b and not accepted)=1,
     'rejected approval is recorded durably');
@@ -354,14 +416,48 @@ begin
   perform pg_temp.require(not (public.orphaned_room_photos('30 days') ? (b::text||'/old-orphan.jpg')),
     'orphan review respects a longer grace period');
   reset role;
+  -- Removal claims a path first, so a listing can no longer be saved with it.
+  set local role service_role;
+  perform pg_temp.require(public.claim_unused_photos(c)='[]'::jsonb,'claims are limited to one owner and the grace period');
+  perform pg_temp.require(public.claim_unused_photos(b)=to_jsonb(array[b::text||'/old-orphan.jpg']),
+    'only the unused old photo is claimed');
+  perform pg_temp.require(public.claim_unused_photos()=to_jsonb(array[b::text||'/old-orphan.jpg']),
+    'a failed removal is offered again');
+  perform pg_temp.require(public.finish_photo_removals(array[b::text||'/old-orphan.jpg'])=0,
+    'a claim is kept while the object still exists');
+  reset role;
+  set local role authenticated;
+  perform set_config('request.jwt.claim.sub',b::text,true);
+  begin
+    perform public.save_listing(public.my_listing()||jsonb_build_object('photos',array[b::text||'/old-orphan.jpg']));
+    raise exception 'Saved a listing with a photo being removed';
+  exception when raise_exception then
+    if sqlerrm<>'Check your room details and photos' then raise; end if;
+  end;
+  perform pg_temp.denied('select public.claim_unused_photos()');
+  reset role;
+  insert into flatly.photo_removals(path) values(b::text||'/gone.jpg');
+  perform pg_temp.require(public.finish_photo_removals(array[b::text||'/gone.jpg'])=1,'a completed removal is forgotten');
+  -- A photo in an open report outlives its listing.
+  update flatly.listings set value=jsonb_set(value,'{photos}','[]') where owner=b;
+  update flatly.reports set evidence=jsonb_set(evidence,'{listing,photos}',to_jsonb(array[b::text||'/old-published.jpg'])) where reporter=a;
+  perform pg_temp.require(not (public.orphaned_room_photos() ? (b::text||'/old-published.jpg')),'reported photo is kept');
   select id into report_id from flatly.reports where reporter=a;
   set local role service_role;
-  perform pg_temp.require(public.moderation_queue()->0->>'id'=report_id::text,'service role has report queue');
+  result:=public.moderation_queue()->0;
+  perform pg_temp.require(result->>'id'=report_id::text and result->>'target_status'='active'
+    and result->'evidence'->>'name'='Host' and result->'evidence'->'listing'->>'title'='Room test'
+    and jsonb_array_length(result->'evidence'->'messages')=15
+    and result->'evidence'->'messages'->0->>'from'='reported','service role has the report queue with its evidence');
   perform public.review_report(report_id,'suspend','integration test');
   perform pg_temp.require(public.moderation_queue()='[]','review closes report');
   reset role;
   perform pg_temp.require(not flatly.active(b),'suspension effective');
   set local role authenticated;
+  perform set_config('request.jwt.claim.sub',b::text,true);
+  perform pg_temp.require(public.account_status()->>'status'='suspended'
+    and public.account_status()->>'reason'='Misleading listing' and not (public.account_status()::text like '%'||a::text||'%'),
+    'a suspended person learns the category, not the reporter');
   perform pg_temp.denied(format('select public.reinstate_account(%L,''self'')',b));
   perform pg_temp.denied(format('select public.moderation_history(%L)',b));
   reset role;
@@ -391,13 +487,119 @@ begin
   set local role service_role;
   perform pg_temp.require(public.deletion_queue()=jsonb_build_array(b),'operator sees queued Auth cleanup');
   perform public.defer_deletion(b);
+  perform pg_temp.require(public.deletion_queue()='[]','failed purge yields to other entries');
+  reset role;
+
+  -- Deleting a suspended account does not clear the way for a new one.
+  insert into auth.users(id,email) values(d,' Flatly-B@example.invalid');
+  set local role authenticated;
+  perform set_config('request.jwt.claim.sub',d::text,true);
+  perform pg_temp.require(public.account_status()->>'status'='suspended','suspension follows the email');
+  perform pg_temp.denied(format('select public.save_profile(%L)',profile_b));
+  reset role;
+  set local role service_role;
+  perform public.reinstate_account(d,'appeal upheld');
   begin
     perform public.reinstate_account(b,'not allowed');
     raise exception 'Reinstated a deleted account';
   exception when raise_exception then
     if sqlerrm<>'Account is not suspended' then raise; end if;
   end;
-  perform pg_temp.require(public.deletion_queue()='[]','failed purge yields to other entries');
+  reset role;
+  perform pg_temp.require(not flatly.active(b) and not exists(select from flatly.account_flags where email_hash is not null),
+    'reinstatement lifts the bar, keeps the deletion and forgets the email');
+  set local role authenticated;
+  perform public.save_profile(profile_b);
+
+  -- A report against someone who then deletes their account can be closed.
+  perform set_config('request.jwt.claim.sub',a::text,true);
+  perform public.submit_report(d,null,'Harassment','Before deletion');
+  perform public.submit_report(d,null,'Other','Second report');
+  perform pg_temp.require(public.account_status()->>'status'='active','reporter is unaffected');
+  perform set_config('request.jwt.claim.sub',d::text,true);
+  perform public.request_deletion();
+  reset role;
+  perform pg_temp.require((select email_hash is not null and barred_until is null from flatly.account_flags where id=d),
+    'an open report keeps the email hash without barring it');
+  set local role service_role;
+  result:=public.moderation_queue();
+  perform pg_temp.require(jsonb_array_length(result)=2 and result->0->>'target'=d::text
+    and result->0->>'target_status'='deleted' and result->0->'evidence'->>'name'='Host','evidence survives deletion');
+  perform public.review_report((result->0->>'id')::uuid,'dismiss','integration test');
+  reset role;
+  perform pg_temp.require((select email_hash is not null from flatly.account_flags where id=d),'hash waits for the last report');
+  set local role service_role;
+  perform public.review_report((result->1->>'id')::uuid,'suspend','integration test');
+  perform pg_temp.require(public.moderation_queue()='[]','reports on a deleted account close');
+  perform pg_temp.require(public.purge_moderation_records()='{"reports":0,"cases":0,"emails":0}'::jsonb,'nothing is due yet');
+  reset role;
+  perform pg_temp.require((select barred_until>now()+interval '364 days' from flatly.account_flags where id=d),'suspension applies after deletion');
+  update flatly.account_flags set barred_until=now()-interval '1 second' where id=d;
+  update flatly.reports set resolved_at=now()-interval '91 days' where target=d;
+  set local role service_role;
+  perform pg_temp.require(public.purge_moderation_records()='{"reports":2,"cases":0,"emails":1}'::jsonb,'retention limits apply');
+  reset role;
+  perform pg_temp.require(not exists(select from flatly.reports where target=d and (evidence is not null or notes<>''))
+    and not exists(select from flatly.account_flags where email_hash is not null),'expired records are cleared');
+
+  -- Case records go after their own period, unless a suspension still applies.
+  update flatly.reports set resolved_at=now()-interval '366 days' where target=d;
+  update flatly.moderation_actions set created_at=now()-interval '366 days';
+  insert into flatly.account_flags(id,status) values(c,'suspended');
+  insert into flatly.moderation_actions(target,decision,operator,created_at) values(c,'suspend','test',now()-interval '366 days');
+  update flatly.retention set cases='2 years';
+  set local role service_role;
+  perform pg_temp.require(public.purge_moderation_records()->>'cases'='0','a longer period keeps the records');
+  reset role;
+  update flatly.retention set cases='1 year';
+  set local role service_role;
+  perform pg_temp.require(public.purge_moderation_records()->>'cases'='2','expired case records are deleted');
+  reset role;
+  perform pg_temp.require((select count(*)=1 and bool_and(target=c) from flatly.moderation_actions),
+    'only the history of a current suspension remains');
+  delete from flatly.account_flags where id=c;
+
+  -- The unattended alert sees counts only, and only with its token.
+  insert into flatly.alert_tokens(hash) values(encode(sha256(convert_to(repeat('t',40),'UTF8')),'hex'));
+  set local role anon;
+  perform pg_temp.require(public.moderation_backlog(repeat('t',40))->>'open_reports'='0','alert token reads the backlog');
+  perform pg_temp.denied('select public.moderation_backlog(repeat(''x'',40))');
+  perform pg_temp.denied('select public.moderation_backlog(null)');
+
+  -- Policies: optional until published, then required by the server.
+  perform pg_temp.require(public.current_policies() is null,'no policies are published');
+  perform pg_temp.denied('select public.publish_policies(''1'',''https://x.invalid/t'',''https://x.invalid/p'',''https://x.invalid/r'',''help@x.invalid'')');
+  reset role;
+  set local role service_role;
+  perform public.publish_policies('1','https://x.invalid/t','https://x.invalid/p','https://x.invalid/r','help@x.invalid');
+  reset role;
+  set local role anon;
+  perform pg_temp.require(public.current_policies()->>'version'='1','links are readable before sign-in');
+  reset role;
+  set local role authenticated;
+  perform set_config('request.jwt.claim.sub',a::text,true);
+  perform pg_temp.require(not (public.account_status()->>'accepted')::boolean,'acceptance is pending');
+  foreach reserved in array array[format('public.save_profile(%L)',profile_a),'public.my_profile()','public.browse(''discover'')',
+    'public.list_interests()',format('public.can_read_room_photo(%L)',path),format('public.block_person(%L)',c),
+    format('public.submit_report(%L,null,''Other'','''')',c),format('public.act_on_candidate(%L,''save'')',room_id),
+    format('public.send_message(%L,''x'')',connection)] loop
+    begin
+      execute 'select '||reserved;
+      raise exception 'Continued without the current terms: %',reserved;
+    exception when insufficient_privilege then
+      if sqlerrm<>'Accept the current terms to continue' then raise; end if;
+    end;
+  end loop;
+  begin
+    perform public.accept_policies('0');
+    raise exception 'Accepted an old version';
+  exception when raise_exception then
+    if sqlerrm not like 'The terms changed.%' then raise; end if;
+  end;
+  perform public.accept_policies('1');
+  perform public.accept_policies('1');
+  perform pg_temp.require((public.account_status()->>'accepted')::boolean,'acceptance is recorded once');
+  perform public.save_profile(profile_a);
   reset role;
 end $$;
 

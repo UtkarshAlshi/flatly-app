@@ -7,6 +7,7 @@ const publicEnv = [
   process.env.EXPO_PUBLIC_FLATLY_MODE,
   process.env.EXPO_PUBLIC_SUPABASE_URL,
   process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+  process.env.EXPO_PUBLIC_FLATLY_WEB_LIVE,
 ];
 const fingerprint = createHash("sha256")
   .update(JSON.stringify(publicEnv))

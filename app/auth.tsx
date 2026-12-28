@@ -4,6 +4,7 @@ import { demo } from "../src/data/demo";
 import { client, isDemo, supabase } from "../src/data/live";
 import { authFailure } from "../src/data/live-errors";
 import { useSession } from "../src/data/session";
+import { AccountGate, PolicyLinks } from "../src/features/policies";
 import { Button, Copy, Field, Header, Notice, Page } from "../src/ui/kit";
 import { useAction } from "../src/ui/remote";
 export default function Auth() {
@@ -12,8 +13,9 @@ export default function Auth() {
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [sent, setSent] = useState(false);
-  const { profile, reload, error: sessionError } = useSession();
+  const { profile, gate, reload, error: sessionError } = useSession();
   const action = useAction();
+  if (gate) return <AccountGate gate={gate} />;
   if (profile)
     return <Redirect href={profile.complete ? "/discover" : "/onboarding"} />;
   const submit = (resend = false) =>
@@ -144,6 +146,7 @@ export default function Auth() {
           />
         )
       )}
+      {!isDemo && !!supabase && <PolicyLinks />}
       {isDemo && (
         <Copy kind="small">
           No email address or real personal information is needed for the demo.

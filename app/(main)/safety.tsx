@@ -33,6 +33,8 @@ export default function Safety() {
         <Copy>
           Tell us what happened. Leave out contact details and precise
           addresses.
+          {!isDemo &&
+            " A reviewer also sees this person’s profile, their room and the last 20 messages between you."}
         </Copy>
         {reported ? (
           <Notice
