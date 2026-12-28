@@ -20,7 +20,6 @@ import {
 
 import {
   AccountUnavailableError,
-  authFailure,
   interestOutcome,
   rpcFailure,
 } from "./live-errors";
@@ -128,7 +127,7 @@ async function rpc<T>(
 }
 export async function getSession(): Promise<Session | null> {
   const { data, error } = await client().auth.getSession();
-  if (error) throw authFailure(error);
+  if (error) throw rpcFailure(error, error.status ?? 0);
   return data.session;
 }
 export async function downloadPhoto(path: string): Promise<string | undefined> {
@@ -235,6 +234,8 @@ export function photoUploadMessage(error: unknown): string {
       return "This account has reached its room-photo limit.";
     if (error.failure === "timeout")
       return "The photo upload timed out. Check your connection and try again.";
+    if (error.failure === "unavailable" || error.failure === "invalid_response")
+      return "Couldn’t upload the room photo right now. Try again later.";
   }
   return "Couldn’t upload the room photo. Check your connection and try again.";
 }
