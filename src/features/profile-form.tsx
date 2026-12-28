@@ -144,6 +144,39 @@ function Preference({
     </Card>
   );
 }
+/** One choice for the main topics. Each topic can still be changed alone. */
+function MainTopics({
+  sharing,
+  onShare,
+  onMatch,
+}: {
+  sharing: string;
+  onShare: (share: boolean) => void;
+  onMatch?: () => void;
+}) {
+  return (
+    <Card>
+      <Copy kind="sub">Share your main answers?</Copy>
+      <Copy kind="small">
+        People who also share can then see your habits and what you expect on
+        these topics. You both need to share to get a match estimate. You can
+        change this later in Living preferences.
+      </Copy>
+      <Choices
+        values={["Share", "Keep private"]}
+        current={sharing}
+        onSelect={(option) => onShare(option === "Share")}
+      />
+      {onMatch && (
+        <Button
+          title="Expect the same as my habits"
+          tone="outline"
+          onPress={onMatch}
+        />
+      )}
+    </Card>
+  );
+}
 const titles = [
   "Let’s find your fit.",
   "Where feels like home?",
@@ -155,8 +188,8 @@ const subtitles = [
   undefined,
   undefined,
   undefined,
-  "Choose your usual habit for each topic. Use the lock icon to review sharing.",
-  "Optional. Set expectations now or refine them in Living preferences.",
+  "Choose your usual habit for each topic. Use the lock icon to change sharing for one topic.",
+  "Optional. A match estimate needs expectations on at least four topics from both of you.",
 ];
 export function ProfileForm({
   initial,
@@ -181,6 +214,23 @@ export function ProfileForm({
   const [validation, setValidation] = useState("");
   const action = useAction();
   const onboarding = mode === "onboarding";
+  // Setup asks everyone to choose. Nothing is shared before they do.
+  const [shareChosen, setShareChosen] = useState(
+    () =>
+      !onboarding ||
+      essentials.every((question) => initial.answers[question.id]?.habit),
+  );
+  const mainAnswers = essentials.flatMap(
+    (question) => value.answers[question.id] ?? [],
+  );
+  const sharing =
+    !shareChosen || !mainAnswers.length
+      ? ""
+      : mainAnswers.every((a) => a.share)
+        ? "Share"
+        : mainAnswers.some((a) => a.share)
+          ? ""
+          : "Keep private";
   const previous = useCallback(() => {
     Keyboard.dismiss();
     go((current) => Math.max(0, current - 1));
@@ -210,6 +260,26 @@ export function ProfileForm({
   function answer(question: Question, next: Answer) {
     patch("answers", { ...value.answers, [question.id]: next });
   }
+  function updateMain(change: (answer: Answer) => Answer) {
+    set((p) => {
+      const answers = { ...p.answers };
+      for (const { id } of essentials) {
+        const current = answers[id] ?? (onboarding ? defaults : undefined);
+        if (current) answers[id] = change(current);
+      }
+      return { ...p, answers };
+    });
+    setValidation("");
+  }
+  function shareMain(share: boolean) {
+    setShareChosen(true);
+    updateMain((a) => ({ ...a, share }));
+  }
+  // Keeps any expectation that was already set.
+  const matchHabits = () =>
+    updateMain((a) =>
+      a.habit && a.wants === "Any" ? { ...a, wants: a.habit } : a,
+    );
   function validate(index: number) {
     if (index === 0 && (!value.adult || !value.name.trim()))
       return "Enter a display name and confirm you’re 18 or over.";
@@ -236,6 +306,8 @@ export function ProfileForm({
       essentials.some((question) => !value.answers[question.id]?.habit)
     )
       return "Choose a habit for each topic before continuing.";
+    if (index === 3 && !shareChosen)
+      return "Choose whether to share your main answers.";
     return "";
   }
   function incompleteAnswer() {
@@ -584,49 +656,63 @@ export function ProfileForm({
         </>
       )}
       {onboarding && step === 3 && (
-        <Card>
-          <Copy kind="small">Answers are private by default.</Copy>
-          {essentials.map((q) => (
-            <Preference
-              key={q.id}
-              question={q}
-              value={value.answers[q.id]}
-              compact
-              onChange={(next) => answer(q, next)}
-            />
-          ))}
-        </Card>
+        <>
+          <Card>
+            <Copy kind="small">
+              Answers stay private unless you share them.
+            </Copy>
+            {essentials.map((q) => (
+              <Preference
+                key={q.id}
+                question={q}
+                value={value.answers[q.id]}
+                compact
+                onChange={(next) => answer(q, next)}
+              />
+            ))}
+          </Card>
+          <MainTopics sharing={sharing} onShare={shareMain} />
+        </>
       )}
       {onboarding && step === 4 && (
         <>
-          {essentials
-            .filter((q) => ["smoke", "guests"].includes(q.id))
-            .map((q) => {
-              const expanded = openQuestion === q.id;
-              return (
-                <View key={q.id} style={{ gap: 8 }}>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityState={{ expanded }}
-                    onPress={() => setOpenQuestion(expanded ? undefined : q.id)}
-                    style={[styles.row, { minHeight: 48 }]}
-                  >
-                    <Copy kind="label" style={{ flex: 1 }}>
-                      {q.label}
+          <Button
+            title="Expect the same as my habits"
+            tone="outline"
+            onPress={matchHabits}
+          />
+          {essentials.map((q) => {
+            const expanded = openQuestion === q.id;
+            const wants = value.answers[q.id]?.wants ?? "Any";
+            return (
+              <View key={q.id} style={{ gap: 8 }}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded }}
+                  onPress={() => setOpenQuestion(expanded ? undefined : q.id)}
+                  style={[styles.row, { minHeight: 48 }]}
+                >
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Copy kind="label">{q.label}</Copy>
+                    <Copy kind="small">
+                      {wants === "Any"
+                        ? "No expectation set"
+                        : "I expect · " + wants}
                     </Copy>
-                    <Icon name={expanded ? "chevron-up" : "chevron-down"} />
-                  </Pressable>
-                  {expanded && (
-                    <Preference
-                      question={q}
-                      value={value.answers[q.id]}
-                      showTitle={false}
-                      onChange={(next) => answer(q, next)}
-                    />
-                  )}
-                </View>
-              );
-            })}
+                  </View>
+                  <Icon name={expanded ? "chevron-up" : "chevron-down"} />
+                </Pressable>
+                {expanded && (
+                  <Preference
+                    question={q}
+                    value={value.answers[q.id]}
+                    showTitle={false}
+                    onChange={(next) => answer(q, next)}
+                  />
+                )}
+              </View>
+            );
+          })}
           <Field
             label="A little about you (optional, visible to eligible people)"
             multiline
@@ -638,6 +724,13 @@ export function ProfileForm({
       )}
       {preference && (
         <>
+          {mainAnswers.length > 0 && (
+            <MainTopics
+              sharing={sharing}
+              onShare={shareMain}
+              onMatch={matchHabits}
+            />
+          )}
           <Choices
             values={categories}
             current={category}
