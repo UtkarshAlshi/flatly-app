@@ -16,7 +16,11 @@ module.exports = ({ config }) => {
     }
   }
   // Real-user builds must never reach the synthetic staging project.
-  if (["play-beta", "production"].includes(process.env.EAS_BUILD_PROFILE)) {
+  if (
+    ["direct-beta", "play-beta", "production"].includes(
+      process.env.EAS_BUILD_PROFILE,
+    )
+  ) {
     const url = process.env.EXPO_PUBLIC_SUPABASE_URL ?? "";
     if (
       process.env.EXPO_PUBLIC_FLATLY_MODE !== "live" ||
