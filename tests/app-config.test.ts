@@ -119,7 +119,7 @@ test("release builds refuse staging, demo mode and missing settings", () => {
   const own = "https://flatly-beta.supabase.co";
   const staging = "https://flatlystagingexample.supabase.co";
   try {
-    for (const profile of ["play-beta", "production"]) {
+    for (const profile of ["direct-beta", "play-beta", "production"]) {
       assert.deepEqual(build([profile, "live", own, key]), {});
       assert.throws(() => build([profile, "live", staging, key]), /staging/);
       assert.throws(() => build([profile, "demo", own, key]), /live mode/);
