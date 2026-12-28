@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en" data-url="" data-key="">
+  <head>
+    <!--
+      Account deletion without the app, as Google Play requires. A single static
+      file: before hosting it, set data-url to the Supabase project URL and
+      data-key to its publishable key above. Never put a secret key here.
+    -->
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src https:; base-uri 'none'; form-action 'none'"
+    />
+    <title>Delete your Flatly account</title>
+    <style>
+      body {
+        margin: 0;
+        background: #f6f1ea;
+        color: #1f2421;
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+      }
+      main {
+        max-width: 34rem;
+        margin: 0 auto;
+        padding: 2rem 1.25rem;
+      }
+      label {
+        display: block;
+        margin: 1rem 0 0.35rem;
+        font-weight: 600;
+      }
+      input,
+      button {
+        box-sizing: border-box;
+        width: 100%;
+        min-height: 48px;
+        border-radius: 14px;
+        font: inherit;
+      }
+      input {
+        border: 1px solid #8b8f88;
+        padding: 0 0.9rem;
+        background: #fff;
+      }
+      button {
+        margin-top: 1rem;
+        border: 0;
+        background: #a3301c;
+        color: #fff;
+        font-weight: 600;
+      }
+      button.plain {
+        background: none;
+        color: inherit;
+        text-decoration: underline;
+      }
+      button:disabled {
+        opacity: 0.5;
+      }
+      [hidden] {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Delete your Flatly account</h1>
+      <div id="about">
+        <p>
+          You can also do this in the Flatly app, under Account and privacy.
+          Deleting can’t be undone.
+        </p>
+        <p>
+          <strong>Deleted:</strong> your profile, answers, room, requests and
+          conversations at once, then your photos and sign-in.
+        </p>
+        <p>
+          <strong>Kept for a limited time:</strong> if you were reported, the
+          report and what it refers to. If your account was suspended or has an
+          open report, a scrambled copy of your email address. The privacy
+          policy gives the periods.
+        </p>
+      </div>
+      <form id="ask" novalidate>
+        <label for="email">Email address you sign in with</label>
+        <input id="email" type="email" autocomplete="email" required />
+        <button>Email me a code</button>
+      </form>
+      <form id="confirm" novalidate hidden>
+        <p>
+          If that address has a Flatly account, a six-digit code is on its way.
+        </p>
+        <label for="code">Code from the email</label>
+        <input
+          id="code"
+          inputmode="numeric"
+          autocomplete="one-time-code"
+          maxlength="6"
+          required
+        />
+        <button>Delete my account</button>
+        <button type="button" class="plain" id="restart">
+          Use a different email or get a new code
+        </button>
+      </form>
+      <p id="status" role="status"></p>
+    </main>
+    <script>
+      const { url, key } = document.documentElement.dataset;
+      const $ = (id) => document.getElementById(id);
+      const say = (text) => ($("status").textContent = text);
+      const post = (path, body, token) =>
+        fetch(url + path, {
+          method: "POST",
+          headers: {
+            apikey: key,
+            "content-type": "application/json",
+            ...(token && { authorization: "Bearer " + token }),
+          },
+          body: JSON.stringify(body),
+          cache: "no-store",
+        });
+      const busyText = "Too many attempts. Wait a few minutes, then try again.";
+      // Kept after a verified code, so a failed deletion can be retried without
+      // a new one. It is never stored.
+      let token = "";
+      const submit = (form, work) =>
+        form.addEventListener("submit", async (event) => {
+          event.preventDefault();
+          const buttons = form.querySelectorAll("button");
+          buttons.forEach((button) => (button.disabled = true));
+          say("Working…");
+          try {
+            say((await work()) ?? "");
+          } catch {
+            say("Something went wrong. Check your connection and try again.");
+          }
+          buttons.forEach((button) => (button.disabled = false));
+        });
+
+      if (
+        !/^https:\/\/[a-z0-9.-]+$/.test(url) ||
+        !/^sb_publishable_/.test(key)
+      ) {
+        $("ask").hidden = true;
+        say("This page isn’t set up yet. Delete your account in the app.");
+      }
+
+      submit($("ask"), async () => {
+        const email = $("email").value.trim();
+        if (!/^\S+@\S+\.\S+$/.test(email))
+          return "Enter a valid email address.";
+        const response = await post("/auth/v1/otp", {
+          email,
+          create_user: false,
+        });
+        if (response.status === 429) return busyText;
+        // An unknown address gets the same answer as a known one.
+        if (!response.ok && response.status !== 422) throw Error();
+        $("ask").hidden = true;
+        $("confirm").hidden = false;
+        $("code").focus();
+      });
+
+      submit($("confirm"), async () => {
+        if (!token) {
+          const code = $("code").value.trim();
+          if (!/^\d{6}$/.test(code)) return "Enter the six digits.";
+          const verified = await post("/auth/v1/verify", {
+            type: "email",
+            email: $("email").value.trim(),
+            token: code,
+          });
+          if (verified.status === 429) return busyText;
+          if (verified.status >= 500) throw Error();
+          if (!verified.ok)
+            return "That code is wrong or expired. Try again or get a new one.";
+          token = (await verified.json()).access_token;
+        }
+        const deleted = await post("/rest/v1/rpc/request_deletion", {}, token);
+        if (!deleted.ok) throw Error();
+        await post("/auth/v1/logout?scope=global", {}, token).catch(() => {});
+        token = "";
+        $("confirm").hidden = true;
+        $("about").hidden = true;
+        return "Your account is deleted. You can close this page.";
+      });
+
+      $("restart").addEventListener("click", () => {
+        token = "";
+        $("code").value = "";
+        $("confirm").hidden = true;
+        $("ask").hidden = false;
+        say("");
+      });
+    </script>
+  </body>
+</html>

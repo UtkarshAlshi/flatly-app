@@ -41,8 +41,9 @@ $$;
 
 create function public.accept_policies(version text) returns void
 language plpgsql security definer set search_path='' as $$
-declare person uuid:=flatly.me();
+declare person uuid:=auth.uid();
 begin
+  if not flatly.active(person) then raise exception 'Account unavailable' using errcode='42501'; end if;
   if accept_policies.version is distinct from (select p.version from flatly.policies p order by p.seq desc limit 1)
   then raise exception 'The terms changed. Read the new version before you continue.'; end if;
   insert into flatly.policy_acceptances(account,version) values(person,accept_policies.version) on conflict do nothing;
@@ -67,23 +68,28 @@ begin
     'policies',public.current_policies(),'accepted',not flatly.policies_pending(person));
 end $$;
 
--- 3. The server refuses a new profile or listing without acceptance, whatever
--- the client shows. Photo uploads check account_status in the Edge Function.
-create function flatly.require_policies() returns trigger
-language plpgsql set search_path='' as $$
-declare person uuid:=case when tg_table_name='profiles' then new.id else (to_jsonb(new)->>'owner')::uuid end;
+-- 3. Every app RPC resolves its caller through me(), so none of them works
+-- until the current version is accepted, whatever the client shows. Only
+-- account_status, accept_policies and request_deletion stay available.
+create or replace function flatly.me() returns uuid language plpgsql stable set search_path='' as $$
 begin
-  if flatly.barred_by(person) is not null then raise exception 'Account unavailable' using errcode='42501'; end if;
-  if flatly.policies_pending(person) then raise exception 'Accept the current terms to continue'; end if;
+  if not flatly.active(auth.uid()) then raise exception 'Account unavailable' using errcode='42501'; end if;
+  if flatly.policies_pending(auth.uid()) then raise exception 'Accept the current terms to continue' using errcode='42501'; end if;
+  return auth.uid();
+end $$;
+
+-- 4. A suspension that followed an email address also blocks a new profile.
+create function flatly.refuse_barred() returns trigger
+language plpgsql set search_path='' as $$
+begin
+  if flatly.barred_by(new.id) is not null then raise exception 'Account unavailable' using errcode='42501'; end if;
   return new;
 end $$;
-create trigger require_policies before insert or update on flatly.profiles
-  for each row execute function flatly.require_policies();
-create trigger require_policies before insert or update on flatly.listings
-  for each row execute function flatly.require_policies();
+create trigger refuse_barred before insert or update on flatly.profiles
+  for each row execute function flatly.refuse_barred();
 
 revoke all on flatly.policies,flatly.policy_acceptances from public,anon,authenticated;
-revoke execute on function flatly.policies_pending(uuid),flatly.require_policies(),
+revoke execute on function flatly.policies_pending(uuid),flatly.refuse_barred(),
   public.publish_policies(text,text,text,text,text),public.current_policies(),
   public.accept_policies(text),public.account_status() from public,anon,authenticated;
 grant execute on function public.publish_policies(text,text,text,text,text) to service_role;

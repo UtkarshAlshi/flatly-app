@@ -531,16 +531,33 @@ begin
   set local role service_role;
   perform public.review_report((result->1->>'id')::uuid,'suspend','integration test');
   perform pg_temp.require(public.moderation_queue()='[]','reports on a deleted account close');
-  perform pg_temp.require(public.purge_moderation_records()='{"reports":0,"emails":0}'::jsonb,'nothing is due yet');
+  perform pg_temp.require(public.purge_moderation_records()='{"reports":0,"cases":0,"emails":0}'::jsonb,'nothing is due yet');
   reset role;
   perform pg_temp.require((select barred_until>now()+interval '364 days' from flatly.account_flags where id=d),'suspension applies after deletion');
   update flatly.account_flags set barred_until=now()-interval '1 second' where id=d;
   update flatly.reports set resolved_at=now()-interval '91 days' where target=d;
   set local role service_role;
-  perform pg_temp.require(public.purge_moderation_records()='{"reports":2,"emails":1}'::jsonb,'retention limits apply');
+  perform pg_temp.require(public.purge_moderation_records()='{"reports":2,"cases":0,"emails":1}'::jsonb,'retention limits apply');
   reset role;
   perform pg_temp.require(not exists(select from flatly.reports where target=d and (evidence is not null or notes<>''))
     and not exists(select from flatly.account_flags where email_hash is not null),'expired records are cleared');
+
+  -- Case records go after their own period, unless a suspension still applies.
+  update flatly.reports set resolved_at=now()-interval '366 days' where target=d;
+  update flatly.moderation_actions set created_at=now()-interval '366 days';
+  insert into flatly.account_flags(id,status) values(c,'suspended');
+  insert into flatly.moderation_actions(target,decision,operator,created_at) values(c,'suspend','test',now()-interval '366 days');
+  update flatly.retention set cases='2 years';
+  set local role service_role;
+  perform pg_temp.require(public.purge_moderation_records()->>'cases'='0','a longer period keeps the records');
+  reset role;
+  update flatly.retention set cases='1 year';
+  set local role service_role;
+  perform pg_temp.require(public.purge_moderation_records()->>'cases'='2','expired case records are deleted');
+  reset role;
+  perform pg_temp.require((select count(*)=1 and bool_and(target=c) from flatly.moderation_actions),
+    'only the history of a current suspension remains');
+  delete from flatly.account_flags where id=c;
 
   -- The unattended alert sees counts only, and only with its token.
   insert into flatly.alert_tokens(hash) values(encode(sha256(convert_to(repeat('t',40),'UTF8')),'hex'));
@@ -562,14 +579,23 @@ begin
   set local role authenticated;
   perform set_config('request.jwt.claim.sub',a::text,true);
   perform pg_temp.require(not (public.account_status()->>'accepted')::boolean,'acceptance is pending');
-  for i in 1..2 loop
+  foreach reserved in array array[format('public.save_profile(%L)',profile_a),'public.my_profile()','public.browse(''discover'')',
+    'public.list_interests()',format('public.can_read_room_photo(%L)',path),format('public.block_person(%L)',c),
+    format('public.submit_report(%L,null,''Other'','''')',c),format('public.act_on_candidate(%L,''save'')',room_id),
+    format('public.send_message(%L,''x'')',connection)] loop
     begin
-      if i=1 then perform public.save_profile(profile_a); else perform public.accept_policies('0'); end if;
-      raise exception 'Continued without the current terms';
-    exception when raise_exception then
-      if sqlerrm not in ('Accept the current terms to continue','The terms changed. Read the new version before you continue.') then raise; end if;
+      execute 'select '||reserved;
+      raise exception 'Continued without the current terms: %',reserved;
+    exception when insufficient_privilege then
+      if sqlerrm<>'Accept the current terms to continue' then raise; end if;
     end;
   end loop;
+  begin
+    perform public.accept_policies('0');
+    raise exception 'Accepted an old version';
+  exception when raise_exception then
+    if sqlerrm not like 'The terms changed.%' then raise; end if;
+  end;
   perform public.accept_policies('1');
   perform public.accept_policies('1');
   perform pg_temp.require((public.account_status()->>'accepted')::boolean,'acceptance is recorded once');

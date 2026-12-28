@@ -47,8 +47,8 @@ for (const id of accounts) {
 }
 console.log(`Purged ${removed} of ${accounts.length} queued accounts.`);
 
-// Retention: report evidence 90 days after a decision, email hashes 1 year.
+// Retention periods are in the flatly.retention table.
 const records = checked(await client.rpc("purge_moderation_records"));
 console.log(
-  `Cleared ${records.reports} old reports and ${records.emails} expired email records.`,
+  `Cleared the content of ${records.reports} reports, ${records.cases} case records and ${records.emails} email records.`,
 );

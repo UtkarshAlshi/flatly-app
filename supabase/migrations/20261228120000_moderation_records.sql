@@ -5,7 +5,9 @@
 --   email hash of an account    only if it was deleted while suspended or with
 --                               an open report; cleared when the report is
 --                               dismissed, or 1 year after the suspension
--- purge_moderation_records() applies both limits.
+--   report and decision records 1 year, or while a suspension still applies
+-- purge_moderation_records() applies these. flatly.retention holds the first
+-- and last period.
 alter table flatly.reports
   drop constraint reports_target_fkey,
   add column evidence jsonb,
@@ -138,16 +140,32 @@ language sql stable security definer set search_path='' as $$
     from flatly.reports q where q.status='open' order by q.created_at,q.id limit 100) r
 $$;
 
-create function public.purge_moderation_records(keep interval default interval '90 days') returns jsonb
+-- Change a period with a plain update; the next purge applies it.
+create table flatly.retention (
+  only_row boolean primary key default true check (only_row),
+  evidence interval not null default '90 days' check (evidence>=interval '1 day'),
+  cases interval not null default '1 year' check (cases>=evidence)
+);
+insert into flatly.retention default values;
+alter table flatly.retention enable row level security;
+
+create function public.purge_moderation_records() returns jsonb
 language plpgsql volatile security definer set search_path='' as $$
-declare cleared integer; unbarred integer;
+declare keep flatly.retention; cleared integer; closed integer; unbarred integer;
 begin
-  update flatly.reports set evidence=null,notes=''
-    where status='resolved' and resolved_at<now()-coalesce(keep,interval '90 days') and (evidence is not null or notes<>'');
-  get diagnostics cleared=row_count;
+  select * into keep from flatly.retention;
   update flatly.account_flags set email_hash=null,barred_until=null where barred_until<=now();
   get diagnostics unbarred=row_count;
-  return jsonb_build_object('reports',cleared,'emails',unbarred);
+  delete from flatly.reports where status='resolved' and resolved_at<now()-keep.cases;
+  get diagnostics closed=row_count;
+  -- A suspension that still applies keeps its history for an appeal.
+  delete from flatly.moderation_actions a where a.created_at<now()-keep.cases
+    and not exists(select from flatly.account_flags f where f.id=a.target
+      and (f.status='suspended' or f.barred_until is not null));
+  update flatly.reports set evidence=null,notes=''
+    where status='resolved' and resolved_at<now()-keep.evidence and (evidence is not null or notes<>'');
+  get diagnostics cleared=row_count;
+  return jsonb_build_object('reports',cleared,'cases',closed,'emails',unbarred);
 end $$;
 
 -- A read-only backlog count for an unattended alert. The caller presents a
@@ -169,8 +187,8 @@ begin
       where f.status='deleted' and f.created_at<now()-interval '1 day'));
 end $$;
 
-revoke all on flatly.alert_tokens,flatly.photo_removals from public,anon,authenticated;
+revoke all on flatly.retention,flatly.alert_tokens,flatly.photo_removals from public,anon,authenticated;
 revoke execute on function flatly.email_hash(text),flatly.barred_by(uuid),flatly.report_evidence(uuid,uuid,uuid),
-  public.purge_moderation_records(interval),public.moderation_backlog(text) from public,anon,authenticated;
-grant execute on function public.purge_moderation_records(interval) to service_role;
+  public.purge_moderation_records(),public.moderation_backlog(text) from public,anon,authenticated;
+grant execute on function public.purge_moderation_records() to service_role;
 grant execute on function public.moderation_backlog(text) to anon;
