@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { authFailure, rpcFailure } from "../src/data/live-errors";
+import {
+  authFailure,
+  ConnectionError,
+  rpcFailure,
+} from "../src/data/live-errors";
 
 test("live failures show static feedback without exposing server details", () => {
   const detail = "private_table constraint for person@example.com";
@@ -96,4 +100,7 @@ test("a server failure is not blamed on the connection", () => {
   // Status 0 means the request never reached the server.
   assert.match(authFailure({ status: 0 }).message, /connection/);
   assert.match(rpcFailure({}, 0).message, /connection/);
+  assert.ok(rpcFailure({}, 0) instanceof ConnectionError);
+  assert.ok(!(rpcFailure({}, 503) instanceof ConnectionError));
+  assert.ok(!(rpcFailure({}, 429) instanceof ConnectionError));
 });

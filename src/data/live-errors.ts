@@ -21,6 +21,9 @@ const publicRpcMessages = new Set([
 /** The signed-in account itself is suspended or deleted. */
 export class AccountUnavailableError extends Error {}
 
+/** The request never reached the server, so it can work again by itself. */
+export class ConnectionError extends Error {}
+
 export function rpcFailure(error: ServiceFailure, status: number): Error {
   if (error.code === "42501" && error.message === "Account unavailable")
     return new AccountUnavailableError(error.message);
@@ -35,9 +38,9 @@ export function rpcFailure(error: ServiceFailure, status: number): Error {
   if (status === 429) return new Error("Too many requests. Try again later.");
   if (status >= 500)
     return new Error("Something went wrong on Flatly’s side. Try again later.");
-  return new Error(
-    "Flatly couldn’t complete the request. Check your connection and try again.",
-  );
+  const message =
+    "Flatly couldn’t complete the request. Check your connection and try again.";
+  return status === 0 ? new ConnectionError(message) : new Error(message);
 }
 
 /** Failures while asking for or checking a sign-in code. */
