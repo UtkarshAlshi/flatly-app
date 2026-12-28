@@ -35,6 +35,7 @@ export default function Chat() {
   const [done, setDone] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
   const action = useAction();
+  const { reconnected } = action;
   const scroll = useRef<ScrollView>(null);
   const followLatest = useRef(true);
   const scrollToLatest = useCallback(() => {
@@ -44,6 +45,7 @@ export default function Chat() {
     try {
       const next = await api.messages(id);
       setUnavailable(false);
+      reconnected();
       return next;
     } catch (e) {
       // A transient polling failure keeps loaded history and the composer.
@@ -53,7 +55,7 @@ export default function Chat() {
       }
       throw e;
     }
-  }, [id]);
+  }, [id, reconnected]);
   const load = useLoad(fetchLatest);
   const { refresh } = load;
   useFocusEffect(
