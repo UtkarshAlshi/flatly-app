@@ -33,15 +33,25 @@ export function rpcFailure(error: ServiceFailure, status: number): Error {
   if (status === 401) return new Error("Sign in again to continue.");
   if (status === 403) return new Error("This action is unavailable.");
   if (status === 429) return new Error("Too many requests. Try again later.");
+  if (status >= 500)
+    return new Error("Something went wrong on Flatly’s side. Try again later.");
   return new Error(
     "Flatly couldn’t complete the request. Check your connection and try again.",
   );
 }
 
+/** Failures while asking for or checking a sign-in code. */
 export function authFailure(error: ServiceFailure, verifying = false): Error {
   if (error.status === 429)
     return new Error(
       "Too many requests. Wait before asking for another code or trying again.",
+    );
+  // The server answered, so the connection is not the problem.
+  if (error.status && error.status >= 500)
+    return new Error(
+      verifying
+        ? "We couldn’t check the code right now. Try again later."
+        : "We couldn’t send a code right now. Try again later.",
     );
   if (error.code === "otp_disabled" || error.code === "user_not_found")
     return new Error(

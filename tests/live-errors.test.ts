@@ -87,3 +87,13 @@ test("a suspended account is distinct from a missing report target", async () =>
   assert.ok(failure("42501") instanceof AccountUnavailableError);
   assert.ok(!(failure("P0001") instanceof AccountUnavailableError));
 });
+
+test("a server failure is not blamed on the connection", () => {
+  const failed = { status: 500, message: "Error sending magic link email" };
+  assert.match(authFailure(failed).message, /couldn’t send a code/);
+  assert.match(authFailure(failed, true).message, /couldn’t check the code/);
+  assert.match(rpcFailure({}, 503).message, /Flatly’s side/);
+  // Status 0 means the request never reached the server.
+  assert.match(authFailure({ status: 0 }).message, /connection/);
+  assert.match(rpcFailure({}, 0).message, /connection/);
+});
