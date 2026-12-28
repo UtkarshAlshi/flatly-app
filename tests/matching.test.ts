@@ -4,6 +4,7 @@ import {
   day,
   newListing,
   newProfile,
+  startDay,
   type Answers,
   type Answer,
 } from "../src/domain/model";
@@ -100,7 +101,7 @@ test("private answers can produce an estimate without any shared details", () =>
   const demo = compatibilitySummary(fit, true);
   const live = compatibilitySummary(fit, false);
   assert.equal(demo.estimate, `${fit.score}% compatibility estimate`);
-  assert.equal(live.estimate, "Not enough answers for an estimate");
+  assert.equal(live.estimate, "Not enough shared answers");
   assert.deepEqual(live.worksWell, []);
   assert.deepEqual(live.worthDiscussing, []);
 });
@@ -164,4 +165,11 @@ test("today follows the date in India, not UTC", (t) => {
   assert.equal(day(3), "2027-01-01");
   t.mock.timers.setTime(Date.parse("2026-12-28T18:29:59Z"));
   assert.equal(day(), "2026-12-28");
+});
+
+test("a start date that has arrived is not shown as a past date", () => {
+  assert.equal(startDay(day(-40), "Available now"), "Available now");
+  assert.equal(startDay(day(), "Available now"), "Available now");
+  assert.notEqual(startDay(day(1), "Available now"), "Available now");
+  assert.equal(startDay("", "Available now"), "Flexible");
 });

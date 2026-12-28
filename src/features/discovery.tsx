@@ -11,7 +11,13 @@ import { demo } from "../data/demo";
 import { isDemo } from "../data/live";
 import { api, useSession } from "../data/session";
 import { images } from "../data/visuals";
-import { formatDay, localities, money, type Candidate } from "../domain/model";
+import {
+  day,
+  localities,
+  money,
+  startDay,
+  type Candidate,
+} from "../domain/model";
 import {
   Button,
   Card,
@@ -207,6 +213,19 @@ export function Discovery({ saved = false }: { saved?: boolean }) {
         <ActivityIndicator accessibilityLabel="Loading results" color={c.ink} />
       )}
       {!!feedback && <Notice body={feedback} />}
+      {!saved && profile?.role === "seeker" && profile.moveUntil < day() && (
+        <Card>
+          <Copy>
+            Your latest move-in date has passed. Update your dates to see rooms
+            that fit.
+          </Copy>
+          <Button
+            title="Update move-in dates"
+            tone="outline"
+            onPress={() => router.push("/housing")}
+          />
+        </Card>
+      )}
       {!load.busy && !load.error && !visible.length && (
         <Card>
           <Icon name={saved ? "bookmark" : "compass"} size={30} />
@@ -357,7 +376,10 @@ export function Discovery({ saved = false }: { saved?: boolean }) {
             <Copy kind="small">
               {item.locality} ·{" "}
               {item.room === "private" ? "Private room" : "Shared room"} ·{" "}
-              {formatDay(item.available)}
+              {startDay(
+                item.available,
+                item.listing ? "Available now" : "Ready to move",
+              )}
             </Copy>
             {!!(item.listing || item.about) && (
               <Copy numberOfLines={2}>
@@ -366,11 +388,13 @@ export function Discovery({ saved = false }: { saved?: boolean }) {
                   .join(" · ")}
               </Copy>
             )}
-            <View style={styles.wrap}>
-              {item.fit.details.slice(0, 3).map((x) => (
-                <Chip key={x.label} label={x.label} />
-              ))}
-            </View>
+            {item.fit.details.length > 0 && (
+              <View style={styles.wrap}>
+                {item.fit.details.slice(0, 3).map((x) => (
+                  <Chip key={x.label} label={x.label} />
+                ))}
+              </View>
+            )}
             <Button
               title="View compatibility"
               tone="outline"
