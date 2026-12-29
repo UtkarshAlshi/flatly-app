@@ -76,7 +76,7 @@ export default function Candidate() {
       <Header
         back
         title={listing?.title ?? item.name}
-        subtitle={item.locality + " · Pune"}
+        subtitle={item.locality + " · " + item.city}
       />
       <Card style={{ padding: 0, overflow: "hidden" }}>
         <CandidatePhoto item={item} showCompatibility={false} />

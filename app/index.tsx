@@ -3,12 +3,14 @@ import { Image, View, useWindowDimensions } from "react-native";
 import { isDemo } from "../src/data/live";
 import { useSession } from "../src/data/session";
 import { images } from "../src/data/visuals";
+import { useCities } from "../src/features/location";
 import { AccountGate } from "../src/features/policies";
 import { Button, Copy, Icon, Notice, Page, c, styles } from "../src/ui/kit";
 export default function Welcome() {
   const { width } = useWindowDimensions();
   const router = useRouter();
   const { profile, gate, loading, error, reload } = useSession();
+  const { cities } = useCities("");
 
   if (gate) return <AccountGate gate={gate} />;
   if (profile)
@@ -26,7 +28,9 @@ export default function Welcome() {
             flatly.
           </Copy>
         </View>
-        <Copy kind="small">Pune, India</Copy>
+        <Copy kind="small">
+          {cities.length === 1 ? cities[0].name + ", India" : "India"}
+        </Copy>
       </View>
       <View
         style={{

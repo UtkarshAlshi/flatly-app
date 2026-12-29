@@ -27,6 +27,7 @@ function setup() {
     );
   const seeker = {
     ...newProfile("a"),
+    city: "Pune",
     localities: ["Baner"],
     answers: answers(),
   };
@@ -35,7 +36,11 @@ function setup() {
     role: "host" as const,
     answers: answers(),
   };
-  const listing = { ...newListing("b"), status: "active" as const };
+  const listing = {
+    ...newListing("b", "Pune"),
+    locality: "Baner",
+    status: "active" as const,
+  };
   return { seeker, host, listing };
 }
 test("perfect alignment is symmetric", () => {
@@ -172,4 +177,13 @@ test("a start date that has arrived is not shown as a past date", () => {
   assert.equal(startDay(day(), "Available now"), "Available now");
   assert.notEqual(startDay(day(1), "Available now"), "Available now");
   assert.equal(startDay("", "Available now"), "Flexible");
+});
+test("a room only fits a search in its own city, even when the area name is shared", () => {
+  const { seeker, host, listing } = setup();
+  const elsewhere = { ...listing, city: "Mumbai" };
+  for (const fit of [
+    compatibility(seeker, host, elsewhere),
+    compatibility(host, seeker, elsewhere),
+  ])
+    assert.deepEqual(fit.conflicts, ["Locality is outside the search area"]);
 });
