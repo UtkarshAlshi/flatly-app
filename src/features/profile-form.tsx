@@ -433,7 +433,7 @@ export function ProfileForm({
           onboarding
             ? subtitles[step]
             : preference
-              ? "Choose which answers may be shown in a comparison. Private answers still inform matching."
+              ? "Choose which answers others can see. We never show private answers, but your non-negotiables still decide who you can connect with."
               : undefined
         }
       />
