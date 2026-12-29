@@ -1,5 +1,7 @@
 // Saves one JSON copy of Flatly's rows and sign-in records from a hosted
-// project, then proves the copy restores into an empty local database.
+// project, then proves Flatly's rows restore into an empty local database.
+// Sign-in records are saved but not test-restored, because the local database
+// has only a stand-in for Supabase Auth.
 // Usage: node scripts/backup-database.mjs <project-ref> <new-file.json>
 // The file holds personal data. Room photos are not included.
 import { Buffer } from "node:buffer";
@@ -109,7 +111,7 @@ const target = await open(file, "wx", 0o600);
 await target.writeFile(JSON.stringify(saved));
 await target.close();
 console.log(
-  `Saved and test-restored ${saved.users.length} accounts, ` +
+  `Saved ${saved.users.length} sign-in records without a restore test. Saved and test-restored ` +
     Object.entries(saved.tables)
       .map(([name, rows]) => `${rows.length} ${name}`)
       .join(", ") +
