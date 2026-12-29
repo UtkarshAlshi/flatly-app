@@ -188,6 +188,27 @@ begin
   perform pg_temp.denied(format('select public.decide_interest(%L,false)',connection));
   perform pg_temp.require(exists(select from jsonb_array_elements(public.browse('discover')) x where x->>'id'=a::text),
     'a held interest does not change what the recipient discovers');
+  -- A seeker whose latest move-in date has passed leaves discovery only.
+  -- The room was free before that date, so housing dates alone still overlap.
+  detail:=public.my_listing();
+  perform public.save_listing(detail||jsonb_build_object('available',current_date-40));
+  perform set_config('request.jwt.claim.sub',a::text,true);
+  result:=public.my_profile();
+  perform public.save_profile(result||jsonb_build_object('moveFrom',current_date-30,'moveUntil',current_date-2));
+  perform pg_temp.require(jsonb_array_length(public.list_interests())=1,'an expired seeker keeps their requests');
+  perform set_config('request.jwt.claim.sub',b::text,true);
+  perform pg_temp.require(not exists(select from jsonb_array_elements(public.browse('discover')) x where x->>'id'=a::text),
+    'an expired seeker is not discovered');
+  perform public.act_on_candidate(a,'save');
+  perform pg_temp.require(exists(select from jsonb_array_elements(public.browse('saved')) x where x->>'id'=a::text),
+    'an expired seeker stays in saved results');
+  perform public.act_on_candidate(a,'unsave');
+  perform set_config('request.jwt.claim.sub',a::text,true);
+  perform public.save_profile(result);
+  perform set_config('request.jwt.claim.sub',b::text,true);
+  perform pg_temp.require(exists(select from jsonb_array_elements(public.browse('discover')) x where x->>'id'=a::text),
+    'updated dates return a seeker to discovery');
+  perform public.save_listing(detail);
   -- The recipient taps Interested too: still no difference from a first send.
   perform pg_temp.require(public.act_on_candidate(a,'interest')='sent','recipient interest while held looks sent');
   perform pg_temp.require(public.act_on_candidate(a,'interest')='pending','recipient replay looks pending');
