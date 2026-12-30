@@ -4,6 +4,11 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { uploadTrustedPhoto } from "../src/data/photo-upload";
+import {
+  newPrivatePhotoNonce,
+  privatePhotoUrl,
+} from "../src/data/private-photo";
 import {
   day,
   newListing,
@@ -108,7 +113,6 @@ async function runVerification() {
   assert.equal((await rpc<Profile>(seeker.client, "my_profile")).id, seeker.id);
 
   const image = await readFile(new URL("../assets/baner.jpg", import.meta.url));
-  const photoPath = `${host.id}/${run}.jpg`;
   const upload = {
     contentType: "image/jpeg",
     cacheControl: "0",
@@ -128,10 +132,26 @@ async function runVerification() {
     (await photos(host.client).upload(`${seeker.id}/${run}.jpg`, image, upload))
       .error,
   );
-  value(
-    await photos(host.client).upload(photoPath, image, upload),
-    "host photo upload",
+  assert.ok(
+    (await photos(host.client).upload(`${host.id}/${run}.jpg`, image, upload))
+      .error,
+    "a host cannot upload around the photo function",
   );
+  const sendPhoto = async (account: typeof host) => {
+    const { session } = value(
+      await account.client.auth.getSession(),
+      "upload session",
+    );
+    return uploadTrustedPhoto({
+      baseUrl: url,
+      publishableKey: publishable!,
+      accessToken: session!.access_token,
+      authenticatedUserId: account.id,
+      bytes: new Uint8Array(image).buffer,
+    });
+  };
+  await assert.rejects(sendPhoto(seeker));
+  const photoPath = await sendPhoto(host);
   await rpc(host.client, "save_listing", {
     value: {
       ...newListing(host.id, "Pune"),
@@ -162,10 +182,12 @@ async function runVerification() {
   assert.equal(candidate.fit.score, null);
   assert.equal(candidate.fit.band, "aligned");
   assert.ok(!JSON.stringify(candidate.fit).includes("Smoking indoors"));
-  async function getPhoto(client: SupabaseClient) {
+  async function getPhoto(client: SupabaseClient, direct = false) {
     const { session } = value(await client.auth.getSession(), "photo session");
     return fetch(
-      `${url}/storage/v1/object/authenticated/room-photos/${photoPath}`,
+      direct
+        ? `${url}/storage/v1/object/authenticated/room-photos/${photoPath}`
+        : privatePhotoUrl(url, photoPath, newPrivatePhotoNonce()),
       {
         headers: session
           ? {
@@ -179,7 +201,12 @@ async function runVerification() {
   }
   const downloaded = await getPhoto(seeker.client);
   assert.ok(downloaded.ok, "seeker photo download");
-  assert.deepEqual(Buffer.from(await downloaded.arrayBuffer()), image);
+  assert.equal(downloaded.headers.get("content-type"), "image/jpeg");
+  assert.match(downloaded.headers.get("cache-control") ?? "", /no-store/);
+  assert.ok((await downloaded.arrayBuffer()).byteLength > 0);
+  // Nobody can fetch a photo directly, so no stored copy can outlive a block.
+  for (const { client } of [seeker, host, unrelated])
+    assert.ok(!(await getPhoto(client, true)).ok, "direct photo download");
   assert.ok((await getPhoto(host.client)).ok, "host photo download");
   assert.ok(!(await getPhoto(anonymous)).ok);
   assert.ok(!(await getPhoto(unrelated.client)).ok);
@@ -268,7 +295,8 @@ async function runVerification() {
     await rpc(seeker.client, "candidate", { ref: listing.id }),
     null,
   );
-  assert.ok(!(await getPhoto(seeker.client)).ok);
+  assert.equal((await getPhoto(seeker.client)).status, 404, "blocked photo");
+  assert.ok(!(await getPhoto(seeker.client, true)).ok, "blocked direct photo");
   assert.ok(
     (await host.client.rpc("read_messages", { ref: request.id })).error,
   );

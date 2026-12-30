@@ -29,21 +29,29 @@ begin
   raise exception 'Expected a refusal: %',statement;
 end $$;
 
-create function pg_temp.require_photo_operations_denied(path text, viewer_label text)
+-- Photos are reached only through the photo functions, so no Storage operation
+-- may show or add an object for a signed-in person, whoever owns it.
+create function pg_temp.require_no_direct_photo_access(path text, viewer_label text)
 returns void language plpgsql as $$
-declare operation text; previous_operation text:=current_setting('storage.operation',true);
+declare operation text;
 begin
-  foreach operation in array array[
+  foreach operation in array array['',
+    'storage.object.get_authenticated', 'object.get_authenticated',
+    'storage.object.get_authenticated_info', 'object.get_authenticated_info',
     'storage.object.list', 'storage.object.list_v2',
     'storage.object.sign', 'storage.object.sign_many'
   ] loop
     perform set_config('storage.operation',operation,true);
     perform pg_temp.require(
       not exists(select from storage.objects where bucket_id='room-photos' and name=path),
-      viewer_label||' cannot read the photo via '||operation
+      viewer_label||' cannot read the photo directly via "'||operation||'"'
     );
   end loop;
-  perform set_config('storage.operation',coalesce(previous_operation,''),true);
+  perform set_config('storage.operation','storage.object.upload',true);
+  perform pg_temp.denied(format(
+    'insert into storage.objects(bucket_id,name) values(''room-photos'',%L)',
+    auth.uid()::text||'/'||gen_random_uuid()::text||'.jpg'));
+  perform set_config('storage.operation','',true);
 end $$;
 
 create function pg_temp.fixture(name text,role text) returns jsonb language sql as $$
@@ -172,20 +180,13 @@ begin
   set local role authenticated;
   perform set_config('request.jwt.claim.sub',b::text,true);
   perform public.save_profile(profile_b);
-  perform pg_temp.require(flatly.can_upload_photo(b,path),'host upload permission');
-  perform pg_temp.require(not flatly.can_upload_photo(b,a::text||'/test.jpg'),'foreign upload denied');
-  perform set_config('storage.operation','storage.object.upload',true);
+  reset role;
+  -- Stands in for the upload function, which writes with the service role.
   insert into storage.objects(bucket_id,name) values('room-photos',path),('room-photos',unlisted_path);
-  perform set_config('storage.operation','storage.object.get_authenticated',true);
-  perform pg_temp.require(flatly.can_read_photo(b,path)
-    and exists(select from storage.objects where bucket_id='room-photos' and name=path),
-    'active host can download their uploaded object before publishing');
-  perform set_config('storage.operation','object.get_authenticated_info',true);
-  perform pg_temp.require(flatly.can_read_photo(b,path)
-    and exists(select from storage.objects where bucket_id='room-photos' and name=path),
-    'active host can authorize metadata before downloading');
-  perform pg_temp.require_photo_operations_denied(path,'host');
-  perform set_config('storage.operation','',true);
+  set local role authenticated;
+  perform pg_temp.require(public.can_read_room_photo(path),
+    'active host can load their uploaded photo before publishing');
+  perform pg_temp.require_no_direct_photo_access(path,'host');
   perform public.save_listing(jsonb_build_object(
     'id',c,'owner',c,'title','Room test','locality','Baner','rent',15000,'deposit',40000,
     'occupancy',2,'room','private','furnishing','Furnished','available',current_date+2,'amenities','[]'::jsonb,
@@ -199,43 +200,24 @@ begin
   perform pg_temp.denied('select * from flatly.profiles');
   perform pg_temp.denied('update flatly.listings set value=''{}''');
   perform pg_temp.denied('select public.save_listing(''{}'')');
-  perform pg_temp.require(flatly.can_read_photo(a,path),'housing-eligible seeker can read room media');
-  perform pg_temp.require(not exists(select from storage.objects where bucket_id='room-photos' and name=path),'direct SELECT does not authorize photo');
-  perform pg_temp.require_photo_operations_denied(path,'eligible seeker');
-  perform set_config('storage.operation','storage.object.get_authenticated',true);
-  perform pg_temp.require(exists(select from storage.objects where bucket_id='room-photos' and name=path),'eligible seeker can download published object');
-  perform pg_temp.require(not exists(select from storage.objects where bucket_id='room-photos' and name=unlisted_path),
-    'eligible seeker cannot download unlisted object under the same host prefix');
+  perform pg_temp.require(public.can_read_room_photo(path),'housing-eligible seeker can load the room photo');
+  perform pg_temp.require(not public.can_read_room_photo(unlisted_path),
+    'eligible seeker cannot load an unlisted photo under the same host prefix');
   perform pg_temp.require(not flatly.can_read_photo(b,path),'viewer must match authenticated identity');
-  -- Storage may supply the complete JWT claims object instead of the legacy
-  -- per-claim setting. Exercise the policy using both forms.
+  perform pg_temp.require_no_direct_photo_access(path,'eligible seeker');
+  -- Supabase may supply the complete JWT claims object instead of the legacy
+  -- per-claim setting. Exercise the photo check using both forms.
   perform set_config('request.jwt.claim.sub','',true);
   perform set_config('request.jwt.claims',jsonb_build_object('sub',a,'role','authenticated')::text,true);
-  perform pg_temp.require(auth.uid()=a and flatly.can_read_photo(a,path)
-    and exists(select from storage.objects where bucket_id='room-photos' and name=path),
-    'JSON JWT claims permit the eligible seeker download');
-  perform set_config('storage.operation','',true);
-  perform pg_temp.require(flatly.can_read_photo(a,path)
-    and not exists(select from storage.objects where bucket_id='room-photos' and name=path),
-    'missing operation denies even when photo eligibility succeeds');
-  perform set_config('storage.operation','object.get_authenticated_info',true);
-  perform pg_temp.require(flatly.can_read_photo(a,path)
-    and exists(select from storage.objects where bucket_id='room-photos' and name=path)
-    and not exists(select from storage.objects where bucket_id='room-photos' and name=unlisted_path),
-    'eligible seeker can authorize only published photo metadata');
-  perform set_config('storage.operation','storage.object.get_authenticated',true);
+  perform pg_temp.require(auth.uid()=a and public.can_read_room_photo(path),
+    'JSON JWT claims permit the eligible seeker');
   perform set_config('request.jwt.claims','{}',true);
-  perform pg_temp.require(auth.uid() is null and
-    not exists(select from storage.objects where bucket_id='room-photos' and name=path),
-    'missing JWT subject denies the correct download operation');
+  perform pg_temp.denied(format('select public.can_read_room_photo(%L)',path));
   perform set_config('request.jwt.claims',jsonb_build_object('sub',b,'role','authenticated')::text,true);
-  perform pg_temp.require(auth.uid()=b and flatly.can_read_photo(b,path)
-    and exists(select from storage.objects where bucket_id='room-photos' and name=path),
-    'JSON JWT claims permit owner download independently of candidate eligibility');
+  perform pg_temp.require(auth.uid()=b and public.can_read_room_photo(path),
+    'JSON JWT claims permit the owner independently of candidate eligibility');
   perform set_config('request.jwt.claims','{}',true);
   perform set_config('request.jwt.claim.sub',a::text,true);
-
-  perform pg_temp.require(not flatly.can_upload_photo(a,a::text||'/test.jpg'),'seeker cannot upload');
 
   result:=public.browse('discover');
   perform pg_temp.require(jsonb_array_length(result)=1 and result->0->'fit'->>'band'='aligned'
@@ -336,7 +318,7 @@ begin
     select jsonb_object_agg(id, answer||'{"wants":"Any"}'::jsonb)
     from jsonb_each(profile_a->'answers') as x(id,answer))));
   perform pg_temp.require(public.candidate(room_id)->'fit'->'band'='null'::jsonb,'flexible defaults do not count as evidence');
-  perform pg_temp.require(exists(select from storage.objects where bucket_id='room-photos' and name=path),
+  perform pg_temp.require(public.can_read_room_photo(path),
     'absence of a disclosed compatibility band does not block photo access');
   perform public.save_profile(profile_a);
   perform set_config('request.jwt.claim.sub',b::text,true);
@@ -355,13 +337,8 @@ begin
   perform set_config('request.jwt.claim.sub',c::text,true);
   perform public.save_profile(profile_c||'{"budget":1000}'::jsonb);
   perform pg_temp.require(public.browse('discover')='[]'::jsonb and public.candidate(room_id) is null,'ineligible candidate projection');
-  perform pg_temp.require(not flatly.can_read_photo(c,path)
-    and not exists(select from storage.objects where bucket_id='room-photos' and name=path),
-    'unrelated ineligible user cannot download the published object');
-  perform set_config('storage.operation','object.get_authenticated_info',true);
-  perform pg_temp.require(not exists(select from storage.objects where bucket_id='room-photos' and name=path),
-    'unrelated ineligible user cannot authorize published object metadata');
-  perform pg_temp.require_photo_operations_denied(path,'unrelated user');
+  perform pg_temp.require(not public.can_read_room_photo(path),'unrelated ineligible user cannot load the published photo');
+  perform pg_temp.require_no_direct_photo_access(path,'unrelated user');
   perform pg_temp.require(public.list_interests()='[]'::jsonb,'unrelated interest invisible');
   perform pg_temp.denied(format('select public.read_messages(%L)',connection));
 
@@ -454,19 +431,12 @@ begin
   perform pg_temp.denied(format('select public.review_report(%L,''suspend'',''fake'')',connection));
   perform public.block_person(b);
   perform pg_temp.require(public.list_interests()='[]'::jsonb and not flatly.can_read_photo(a,path),'block hides connections and photo');
-  perform pg_temp.require(not exists(select from storage.objects where bucket_id='room-photos' and name=path),
-    'block revokes the seeker download through Storage RLS');
-  perform set_config('storage.operation','object.get_authenticated_info',true);
-  perform pg_temp.require(not exists(select from storage.objects where bucket_id='room-photos' and name=path),
-    'block revokes the seeker metadata lookup through Storage RLS');
-  perform pg_temp.require_photo_operations_denied(path,'blocked seeker');
+  perform pg_temp.require(not public.can_read_room_photo(path),'block refuses the photo on the next request');
+  perform pg_temp.require_no_direct_photo_access(path,'blocked seeker');
   perform pg_temp.denied(format('select public.send_message(%L,''after block'')',connection));
 
   perform set_config('request.jwt.claim.sub',b::text,true);
   perform pg_temp.denied(format('select public.read_messages(%L)',connection));
-  perform set_config('storage.operation','storage.object.get_authenticated',true);
-  perform pg_temp.require(exists(select from storage.objects where bucket_id='room-photos' and name=path),
-    'block does not revoke the active owner download');
   perform pg_temp.denied(format('select public.reserve_room_photo(%L,%L)',b,b::text||'/00000000-0000-4000-8000-000000000000.jpg'));
   perform pg_temp.denied('select public.orphaned_room_photos()');
   perform pg_temp.require(public.can_read_room_photo(path),'proxy authorizes the active owner');
