@@ -7,6 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { AppState } from "react-native";
 import type { AccountStatus, Profile } from "../domain/model";
 import { demo } from "./demo";
 import {
@@ -16,6 +17,7 @@ import {
   onAccountUnavailable,
   supabase,
 } from "./live";
+import { visitDay } from "./visits";
 
 export const api = isDemo ? demo : live;
 export const errorText = (value: unknown) =>
@@ -37,6 +39,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const revision = useRef(0);
+  const countedDay = useRef("");
   const reload = useCallback(async () => {
     const request = ++revision.current;
     try {
@@ -46,6 +49,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       }
       const active = isDemo ? await demo.auth() : await getSession();
       const account = active ? await api.account() : null;
+      if (account) countedDay.current = visitDay(Date.now());
       const open = account?.status === "active" && account.accepted;
       const next = open ? await api.profile() : null;
       if (request !== revision.current) return;
@@ -80,6 +84,23 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       subscription?.data.subscription.unsubscribe();
     };
   }, [reload]);
+  // Reading the account status counts the visit on the server. A phone can keep
+  // Flatly open for days, so returning to it on a new day reads it again. It
+  // leaves the screen alone, because a reload could discard an unsaved form.
+  const signedIn = !!profile;
+  useEffect(() => {
+    if (isDemo || !signedIn) return;
+    const subscription = AppState.addEventListener("change", (state) => {
+      const today = visitDay(Date.now());
+      if (state !== "active" || countedDay.current === today) return;
+      countedDay.current = today;
+      api.account().catch(() => {
+        // Not counted, for example while offline. Try on the next return.
+        countedDay.current = "";
+      });
+    });
+    return () => subscription.remove();
+  }, [signedIn]);
   async function save(value: Profile) {
     const request = revision.current;
     await api.saveProfile(value);
