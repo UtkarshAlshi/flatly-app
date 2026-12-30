@@ -223,7 +223,10 @@ export function Choices({
     </View>
   );
 }
-export function Field({ label, ...props }: TextInputProps & { label: string }) {
+export function Field({
+  label,
+  ...props
+}: TextInputProps & { label: string; ref?: Ref<TextInput> }) {
   return (
     <View style={{ gap: 7 }}>
       <Copy kind="label">{label}</Copy>

@@ -1,5 +1,6 @@
 import { Redirect, useLocalSearchParams } from "expo-router";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import type { TextInput } from "react-native";
 import { demo } from "../src/data/demo";
 import { client, isDemo, supabase } from "../src/data/live";
 import { authFailure } from "../src/data/live-errors";
@@ -7,11 +8,35 @@ import { useSession } from "../src/data/session";
 import { AccountGate, PolicyLinks } from "../src/features/policies";
 import { Button, Copy, Field, Header, Notice, Page } from "../src/ui/kit";
 import { useAction } from "../src/ui/remote";
+import { emailCode, typedText } from "../src/ui/typed-text";
+/** A field whose submit button reads the text it really shows. */
+function useTypedField() {
+  const [value, setValue] = useState("");
+  const [text] = useState(() => typedText());
+  const ref = useRef<TextInput>(null);
+  const set = (next: string) => {
+    text.changed(next);
+    setValue(next);
+  };
+  return {
+    set,
+    read: () => text.read(ref.current),
+    props: {
+      ref,
+      value,
+      onChangeText: set,
+      onEndEditing: (event: { nativeEvent: { text: string } }) => {
+        text.ended(event.nativeEvent.text);
+        setValue(event.nativeEvent.text);
+      },
+    },
+  };
+}
 export default function Auth() {
   const { intent } = useLocalSearchParams<{ intent: string }>();
   const [join, setJoin] = useState(intent !== "login");
-  const [email, setEmail] = useState("");
-  const [code, setCode] = useState("");
+  const email = useTypedField();
+  const code = useTypedField();
   const [sent, setSent] = useState(false);
   const { profile, gate, reload, error: sessionError } = useSession();
   const action = useAction();
@@ -25,17 +50,18 @@ export default function Auth() {
         await reload();
         return;
       }
-      const address = email.trim();
+      const address = (await email.read()).trim();
       if (!/^\S+@\S+\.\S+$/.test(address))
         throw Error("Enter a valid email address.");
       const auth = client().auth;
       const verifying = sent && !resend;
-      if (verifying && !/^\d{6}$/.test(code.trim()))
+      const token = verifying ? emailCode(await code.read()) : null;
+      if (verifying && !token)
         throw Error("Enter the six digits from your email.");
-      const response = verifying
+      const response = token
         ? await auth.verifyOtp({
             email: address,
-            token: code.trim(),
+            token,
             type: "email",
           })
         : await auth.signInWithOtp({
@@ -45,7 +71,7 @@ export default function Auth() {
       if (response.error) throw authFailure(response.error, verifying);
       if (verifying) await reload();
       else {
-        setCode("");
+        code.set("");
         setSent(true);
       }
     });
@@ -77,8 +103,7 @@ export default function Auth() {
       {!isDemo && (
         <Field
           label="Email address"
-          value={email}
-          onChangeText={setEmail}
+          {...email.props}
           autoCapitalize="none"
           autoComplete="email"
           editable={!sent}
@@ -89,8 +114,7 @@ export default function Auth() {
       {sent && (
         <Field
           label="Email code"
-          value={code}
-          onChangeText={setCode}
+          {...code.props}
           keyboardType="number-pad"
           autoComplete="one-time-code"
         />
@@ -133,7 +157,7 @@ export default function Auth() {
             tone="plain"
             onPress={() => {
               setSent(false);
-              setCode("");
+              code.set("");
             }}
           />
         </>

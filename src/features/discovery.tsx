@@ -6,6 +6,7 @@ import {
   Pressable,
   RefreshControl,
   View,
+  useWindowDimensions,
 } from "react-native";
 import { demo } from "../data/demo";
 import { isDemo } from "../data/live";
@@ -96,6 +97,7 @@ export function Discovery({ saved = false }: { saved?: boolean }) {
     () => picked.filter((place) => areas?.includes(place)),
     [picked, areas],
   );
+  const { fontScale } = useWindowDimensions();
   const [room, setRoom] = useState("Any");
   const [offset, setOffset] = useState(0);
   const action = useAction();
@@ -381,8 +383,17 @@ export function Discovery({ saved = false }: { saved?: boolean }) {
             <CandidatePhoto item={item} />
           </Pressable>
           <View style={{ padding: 16, gap: 10 }}>
-            <View style={styles.row}>
-              <Copy kind="sub" style={{ flex: 1 }}>
+            <View style={[styles.row, { flexWrap: "wrap" }]}>
+              <Copy
+                kind="sub"
+                style={{
+                  flexGrow: 1,
+                  flexShrink: 1,
+                  // Below this width the price moves to its own line.
+                  flexBasis: 100 * fontScale,
+                  maxWidth: "100%",
+                }}
+              >
                 {item.listing?.title ?? item.name}
               </Copy>
               <Copy kind="label">{money(item.rent)}</Copy>
