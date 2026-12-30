@@ -76,7 +76,8 @@ export function CandidatePhoto({
               paddingVertical: 6,
             }}
           >
-            <Copy kind="label">
+            {/* Larger text would not fit on the photo. */}
+            <Copy kind="label" maxFontSizeMultiplier={2.5}>
               {compatibilitySummary(item.fit, isDemo).estimate}
             </Copy>
           </View>
