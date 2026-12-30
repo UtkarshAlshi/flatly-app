@@ -19,7 +19,6 @@ test("the weekly report has one column per saved week", () => {
     daily_users: 4.3,
     could_return: 0,
     returned: 0,
-    reports: 0,
   };
   const table: string = weeklyTable([
     first,

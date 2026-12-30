@@ -28,8 +28,7 @@ create table flatly.weekly_reports (
   weekly_users integer not null,
   daily_users numeric(8,1) not null,
   could_return integer not null,
-  returned integer not null,
-  reports integer not null
+  returned integer not null
 );
 alter table flatly.visits enable row level security;
 alter table flatly.test_accounts enable row level security;
@@ -103,9 +102,7 @@ begin
     (select count(distinct account) from week),
     (select count(*)/7.0 from week),
     (select count(*) from people where first_day<today-7),
-    (select count(*) from people where last_day>=first_day+7),
-    (select count(*) from flatly.reports r where not exists(
-      select from flatly.test_accounts t where t.account in (r.reporter,r.target)));
+    (select count(*) from people where last_day>=first_day+7);
   return query select * from flatly.weekly_reports w order by w.day;
 end $$;
 

@@ -22,7 +22,6 @@ const lines = [
     (week) =>
       week.could_return ? `${week.returned} of ${week.could_return}` : "–",
   ],
-  ["Reports about people", (week) => week.reports],
 ];
 
 export function weeklyTable(weeks) {

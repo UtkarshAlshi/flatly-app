@@ -684,7 +684,7 @@ begin
   update flatly.listings set value=value||jsonb_build_object('expires',current_date-1) where owner=h;
   insert into flatly.test_accounts values(x);
   insert into flatly.weekly_reports select today-7,r.signed_up,r.seekers_set_up,r.hosts_set_up,r.rooms_listed,r.rooms_open,
-    r.rooms_marked_filled,r.requests,r.connections,r.two_way_chats,r.messages,r.weekly_users,r.daily_users,r.could_return,r.returned,r.reports
+    r.rooms_marked_filled,r.requests,r.connections,r.two_way_chats,r.messages,r.weekly_users,r.daily_users,r.could_return,r.returned
     from flatly.weekly_reports r;
   set local role service_role;
   perform pg_temp.require((select array_agg(w.day)=array[today-7,today] from public.save_weekly_report() w),
