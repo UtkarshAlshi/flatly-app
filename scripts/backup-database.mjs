@@ -1,7 +1,8 @@
 // Saves one JSON copy of Flatly's rows and sign-in records from a hosted
 // project, then proves Flatly's rows restore into an empty local database.
-// Sign-in records are saved but not test-restored, because the local database
-// has only a stand-in for Supabase Auth.
+// Sign-in records are saved but not test-restored here, because the local
+// database has only a stand-in for Supabase Auth: restore-backup-locally.mjs
+// checks them.
 // Usage: node scripts/backup-database.mjs <project-ref> <new-file.json>
 // The file holds personal data. Room photos are not included.
 import { Buffer } from "node:buffer";
