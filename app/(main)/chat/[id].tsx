@@ -100,43 +100,48 @@ export default function Chat() {
         />
       }
       footer={
-        <View style={[styles.row, { alignItems: "flex-end" }]}>
-          <TextInput
-            accessibilityLabel="Message"
-            placeholder="Message"
-            placeholderTextColor={c.muted}
-            value={draft}
-            onChangeText={set}
-            editable={!unavailable}
-            maxLength={2000}
-            multiline
-            style={[
-              styles.input,
-              {
-                flex: 1,
-                minWidth: 0,
-                minHeight: 48,
-                maxHeight: 88,
-                paddingVertical: 8,
-              },
-            ]}
-          />
-          <IconButton
-            label="Send message"
-            tone="lime"
-            name="send"
-            disabled={!draft.trim() || unavailable}
-            busy={action.busy}
-            onPress={() =>
-              void action.run(async () => {
-                await api.send(id, draft);
-                set((current) => (current === draft ? "" : current));
-                followLatest.current = true;
-                await load.refresh();
-              })
-            }
-          />
-        </View>
+        <>
+          {!!(load.error || action.error) && (
+            <Notice error body={load.error || action.error} />
+          )}
+          <View style={[styles.row, { alignItems: "flex-end" }]}>
+            <TextInput
+              accessibilityLabel="Message"
+              placeholder="Message"
+              placeholderTextColor={c.muted}
+              value={draft}
+              onChangeText={set}
+              editable={!unavailable}
+              maxLength={2000}
+              multiline
+              style={[
+                styles.input,
+                {
+                  flex: 1,
+                  minWidth: 0,
+                  minHeight: 48,
+                  maxHeight: 88,
+                  paddingVertical: 8,
+                },
+              ]}
+            />
+            <IconButton
+              label="Send message"
+              tone="lime"
+              name="send"
+              disabled={!draft.trim() || unavailable}
+              busy={action.busy}
+              onPress={() =>
+                void action.run(async () => {
+                  await api.send(id, draft);
+                  set((current) => (current === draft ? "" : current));
+                  followLatest.current = true;
+                  await load.refresh();
+                })
+              }
+            />
+          </View>
+        </>
       }
     >
       <Header
@@ -159,9 +164,6 @@ export default function Chat() {
           )
         }
       />
-      {!!(load.error || action.error) && (
-        <Notice error body={load.error || action.error} />
-      )}
       {load.busy && !load.value && <Notice body="Loading messages…" />}
       {!unavailable && !all.length && !load.busy && (
         <>

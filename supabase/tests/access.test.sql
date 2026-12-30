@@ -18,6 +18,17 @@ begin
   raise exception 'Expected access to be denied: %',statement;
 end $$;
 
+create function pg_temp.refused(statement text, message text) returns void language plpgsql as $$
+begin
+  begin
+    execute statement;
+  exception when raise_exception then
+    if sqlerrm=message then return; end if;
+    raise;
+  end;
+  raise exception 'Expected a refusal: %',statement;
+end $$;
+
 create function pg_temp.require_photo_operations_denied(path text, viewer_label text)
 returns void language plpgsql as $$
 declare operation text; previous_operation text:=current_setting('storage.operation',true);
@@ -48,6 +59,86 @@ insert into auth.users(id,email) values
   ('aaaaaaaa-0000-4000-a000-000000000001','flatly-a@example.invalid'),
   ('bbbbbbbb-0000-4000-a000-000000000002','flatly-b@example.invalid'),
   ('cccccccc-0000-4000-a000-000000000003','flatly-c@example.invalid');
+
+-- Cities. The fixtures name no city, like rows and requests from app versions
+-- up to 0.1.5, so the rest of this file also covers those as Pune.
+do $$
+declare
+  s constant uuid:='eeeeeeee-0000-4000-a000-000000000005';
+  h constant uuid:='ffffffff-0000-4000-a000-000000000006';
+  seeker jsonb:=pg_temp.fixture('City seeker','seeker');
+  host jsonb:=pg_temp.fixture('City host','host');
+  room jsonb:=jsonb_build_object('title','City room','locality','Baner','rent',15000,'deposit',40000,
+    'occupancy',2,'room','private','furnishing','Furnished','available',current_date+2,'amenities','[]'::jsonb,
+    'about','','rules','','status','active','photos','[]'::jsonb);
+  room_id uuid;
+begin
+  insert into auth.users(id,email) values(s,'city-s@example.invalid'),(h,'city-h@example.invalid');
+  -- Rows written before the migration.
+  insert into flatly.profiles(id,value) values(s,seeker||jsonb_build_object('id',s)),(h,host||jsonb_build_object('id',h));
+  insert into flatly.listings(owner,value) values(h,room||jsonb_build_object('owner',h,'expires',current_date+30)) returning id into room_id;
+  update flatly.listings set value=value||jsonb_build_object('id',room_id) where owner=h;
+
+  set local role anon;
+  perform pg_temp.require(jsonb_array_length(public.cities())=1 and public.cities()->0->>'name'='Pune'
+    and jsonb_array_length(public.cities()->0->'areas')=8,'only Pune is open, readable before sign-in');
+  reset role;
+  set local role authenticated;
+  perform pg_temp.denied('select * from flatly.cities');
+  perform set_config('request.jwt.claim.sub',s::text,true);
+  perform pg_temp.require(public.my_profile()->>'city'='Pune','an existing profile reads as Pune');
+  perform pg_temp.require(public.browse('discover')->0->>'city'='Pune'
+    and public.browse('discover')->0->'listing'->>'city'='Pune','existing Pune people still find each other');
+  -- The old app saves without a city; the new one with it.
+  perform public.save_profile(seeker);
+  perform pg_temp.require(public.my_profile()->>'city'='Pune','an old app saves to Pune');
+  perform public.save_profile(seeker||'{"city":"Pune"}');
+  perform pg_temp.require(jsonb_array_length(public.browse('discover'))=1,'old and new rows match');
+  perform pg_temp.refused(format('select public.save_profile(%L)',seeker||'{"city":"Mumbai","localities":["Powai"]}'),'Flatly isn’t open in that city yet');
+  perform pg_temp.refused(format('select public.save_profile(%L)',seeker||'{"city":"Atlantis"}'),'Flatly isn’t open in that city yet');
+  perform pg_temp.refused(format('select public.save_profile(%L)',seeker||'{"localities":["Powai"]}'),'Check your housing details and confirm you are 18 or over');
+  -- Setup saves the name before a city is chosen, but cannot finish that way.
+  perform public.save_profile(seeker||'{"city":"","localities":[],"complete":false}');
+  perform pg_temp.require(public.my_profile()->>'city'='','an unfinished profile can wait for its city');
+  perform pg_temp.refused(format('select public.save_profile(%L)',seeker||'{"city":"","localities":[]}'),'Check your housing details and confirm you are 18 or over');
+  perform public.save_profile(seeker);
+  perform set_config('request.jwt.claim.sub',h::text,true);
+  perform pg_temp.require(public.my_listing()->>'city'='Pune','an existing room reads as Pune');
+  perform public.save_listing(room);
+  perform pg_temp.require(public.my_listing()->>'city'='Pune','an old app publishes in Pune');
+  perform pg_temp.refused(format('select public.save_listing(%L)',room||'{"city":"Mumbai","locality":"Powai"}'),'Flatly isn’t open in that city yet');
+  perform pg_temp.refused(format('select public.save_listing(%L)',room||'{"locality":"Powai"}'),'Check your room details and photos');
+  reset role;
+
+  -- Opening a city needs no new app. An area name can exist in two cities.
+  update flatly.cities set open=true,areas=array_append(areas,'Baner') where name='Mumbai';
+  set local role authenticated;
+  perform pg_temp.require(jsonb_array_length(public.cities())=2,'an opened city can be chosen');
+  perform public.save_listing(room||'{"city":"Mumbai"}');
+  perform pg_temp.require(jsonb_array_length(public.browse('discover'))=0,'a host sees nobody searching another city');
+  perform set_config('request.jwt.claim.sub',s::text,true);
+  perform pg_temp.require(jsonb_array_length(public.browse('discover'))=0 and public.candidate(room_id) is null,
+    'the same area name in another city does not match');
+  perform pg_temp.denied(format('select public.act_on_candidate(%L,''interest'')',room_id));
+  perform public.save_profile(seeker||'{"city":"Mumbai"}');
+  perform pg_temp.require(public.browse('discover')->0->>'city'='Mumbai','people in the same city match');
+  reset role;
+
+  -- Closing it, or dropping an area, keeps what people already have.
+  update flatly.cities set open=false,areas=array['Powai'] where name='Mumbai';
+  set local role authenticated;
+  perform pg_temp.require(jsonb_array_length(public.cities())=2,'a closed city stays visible to people in it');
+  perform public.save_profile(seeker||'{"city":"Mumbai","budget":21000}');
+  perform pg_temp.require(jsonb_array_length(public.browse('discover'))=1,'they still find each other');
+  perform set_config('request.jwt.claim.sub',h::text,true);
+  perform public.save_listing(room||'{"city":"Mumbai","rent":16000}');
+  perform public.save_listing(room);
+  perform pg_temp.refused(format('select public.save_listing(%L)',room||'{"city":"Mumbai"}'),'Flatly isn’t open in that city yet');
+  reset role;
+  update flatly.cities set areas=array['Powai'] where name='Mumbai';
+  perform set_config('request.jwt.claim.sub','',true);
+  delete from auth.users where id in (s,h);
+end $$;
 
 do $$
 declare

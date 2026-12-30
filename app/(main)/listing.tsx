@@ -18,11 +18,11 @@ import {
   day,
   furnishing,
   isDay,
-  localities,
   newListing,
   type Listing,
   type ListingStatus,
 } from "../../src/domain/model";
+import { LocationFields, useCities } from "../../src/features/location";
 import { integer, toggle } from "../../src/features/profile-form";
 import {
   Button,
@@ -37,6 +37,7 @@ import { useAction, useLoad } from "../../src/ui/remote";
 function Editor({ initial }: { initial: Listing }) {
   const router = useRouter();
   const [value, set] = useState(initial);
+  const location = useCities(value.city);
   const [preview, setPreview] = useState<Record<string, string>>({});
   const [photoNotice, setPhotoNotice] = useState("");
   const action = useAction();
@@ -74,6 +75,7 @@ function Editor({ initial }: { initial: Listing }) {
   }
   const save = (status: ListingStatus) =>
     action.run(async () => {
+      if (!value.locality) throw Error("Choose the area your room is in.");
       if (
         !value.title.trim() ||
         value.rent < 1000 ||
@@ -105,6 +107,7 @@ function Editor({ initial }: { initial: Listing }) {
       });
       await api.saveListing({
         ...value,
+        city: location.city,
         photos,
         status,
         expires: status === "active" ? day(30) : value.expires,
@@ -143,12 +146,12 @@ function Editor({ initial }: { initial: Listing }) {
     });
   };
   return (
-    <Page>
+    <Page footer={!!action.error && <Notice error body={action.error} />}>
       <Header
         back
         title={initial.id ? "Manage your room" : "List your room"}
         subtitle={
-          "Pune · " +
+          (location.city ? location.city + " · " : "") +
           value.status +
           " · Active listings refresh for 30 days when published."
         }
@@ -159,11 +162,47 @@ function Editor({ initial }: { initial: Listing }) {
         maxLength={70}
         onChangeText={(text) => patch("title", text)}
       />
-      <Copy kind="label">Locality</Copy>
-      <Choices
-        values={localities}
-        current={value.locality}
-        onSelect={(text) => patch("locality", text)}
+      <Copy kind="sub">Photos</Copy>
+      {!!photoNotice && <Notice error body={photoNotice} />}
+      {value.photos.map((path, index) => (
+        <View key={path} style={{ gap: 6 }}>
+          {!!(photoPreviewUri(path, preview, isDemo) || images[path]) && (
+            <Image
+              accessibilityLabel={"Room photo " + (index + 1)}
+              source={
+                images[path] ?? {
+                  uri: photoPreviewUri(path, preview, isDemo),
+                }
+              }
+              style={{ height: 120, borderRadius: 16 }}
+            />
+          )}
+          <Button
+            title={"Replace photo " + (index + 1)}
+            tone="outline"
+            disabled={action.busy}
+            onPress={() => void pick(path)}
+          />
+          <Button
+            title={"Remove photo " + (index + 1)}
+            tone="outline"
+            disabled={action.busy}
+            onPress={() => remove(path)}
+          />
+        </View>
+      ))}
+      <Button
+        title="Add a photo"
+        icon="image"
+        tone="outline"
+        disabled={action.busy || value.photos.length >= 4}
+        onPress={() => void pick()}
+      />
+      <LocationFields
+        source={location}
+        selected={value.locality ? [value.locality] : []}
+        onCity={(city) => set((old) => ({ ...old, city, locality: "" }))}
+        onArea={(area) => patch("locality", area)}
       />
       <Field
         label="Monthly rent (₹)"
@@ -221,43 +260,6 @@ function Editor({ initial }: { initial: Listing }) {
         multiline
         onChangeText={(text) => patch("rules", text)}
       />
-      <Copy kind="sub">Photos</Copy>
-      {!!photoNotice && <Notice error body={photoNotice} />}
-      {value.photos.map((path, index) => (
-        <View key={path} style={{ gap: 6 }}>
-          {!!(photoPreviewUri(path, preview, isDemo) || images[path]) && (
-            <Image
-              accessibilityLabel={"Room photo " + (index + 1)}
-              source={
-                images[path] ?? {
-                  uri: photoPreviewUri(path, preview, isDemo),
-                }
-              }
-              style={{ height: 120, borderRadius: 16 }}
-            />
-          )}
-          <Button
-            title={"Replace photo " + (index + 1)}
-            tone="outline"
-            disabled={action.busy}
-            onPress={() => void pick(path)}
-          />
-          <Button
-            title={"Remove photo " + (index + 1)}
-            tone="outline"
-            disabled={action.busy}
-            onPress={() => remove(path)}
-          />
-        </View>
-      ))}
-      <Button
-        title="Add a photo"
-        icon="image"
-        tone="outline"
-        disabled={action.busy || value.photos.length >= 4}
-        onPress={() => void pick()}
-      />
-      {!!action.error && <Notice error body={action.error} />}
       <Button
         title="Publish room"
         tone="lime"
@@ -314,5 +316,7 @@ export default function ListingEditor() {
         )}
       </Page>
     );
-  return <Editor initial={load.value ?? newListing(profile.id)} />;
+  return (
+    <Editor initial={load.value ?? newListing(profile.id, profile.city)} />
+  );
 }

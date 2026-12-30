@@ -1,5 +1,5 @@
 import { useRouter } from "expo-router";
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Image,
@@ -11,13 +11,7 @@ import { demo } from "../data/demo";
 import { isDemo } from "../data/live";
 import { api, useSession } from "../data/session";
 import { images } from "../data/visuals";
-import {
-  day,
-  localities,
-  money,
-  startDay,
-  type Candidate,
-} from "../domain/model";
+import { day, money, startDay, type Candidate } from "../domain/model";
 import {
   Button,
   Card,
@@ -69,15 +63,22 @@ export function CandidatePhoto({
             position: "absolute",
             bottom: 12,
             left: 12,
-            borderRadius: 18,
-            backgroundColor: c.lime,
-            paddingHorizontal: 12,
-            paddingVertical: 6,
+            right: 12,
+            alignItems: "flex-start",
           }}
         >
-          <Copy kind="label">
-            {compatibilitySummary(item.fit, isDemo).estimate}
-          </Copy>
+          <View
+            style={{
+              borderRadius: 18,
+              backgroundColor: c.lime,
+              paddingHorizontal: 12,
+              paddingVertical: 6,
+            }}
+          >
+            <Copy kind="label">
+              {compatibilitySummary(item.fit, isDemo).estimate}
+            </Copy>
+          </View>
         </View>
       )}
     </View>
@@ -87,25 +88,32 @@ export function Discovery({ saved = false }: { saved?: boolean }) {
   const router = useRouter();
   const { profile } = useSession();
   const [filter, show] = useState(false);
-  const [places, select] = useState<string[]>([]);
+  const [picked, select] = useState<string[]>([]);
+  // Discover never leaves the saved areas, so only those can narrow it. A pick
+  // stops counting when its area or city is changed in the housing profile.
+  const areas = profile?.role === "seeker" ? profile.localities : undefined;
+  const places = useMemo(
+    () => picked.filter((place) => areas?.includes(place)),
+    [picked, areas],
+  );
   const [room, setRoom] = useState("Any");
   const [offset, setOffset] = useState(0);
   const action = useAction();
+  const { reconnected } = action;
   const load = useLoad(
     useCallback(async () => {
       const view = saved ? "saved" : "discover";
       const roomType = room === "Any" ? undefined : room.toLowerCase();
-      return isDemo
-        ? demo.search(view, offset, places, roomType)
-        : {
-            items: await api.candidates(view, offset, places, roomType),
-            exclusions: undefined,
-            available: undefined,
-          };
-    }, [saved, offset, places, room]),
+      if (isDemo) return demo.search(view, offset, places, roomType);
+      const items = await api.candidates(view, offset, places, roomType);
+      reconnected();
+      return { items, exclusions: undefined, available: undefined };
+    }, [saved, offset, places, room, reconnected]),
   );
   const host = profile?.role === "host";
   const visible = load.value?.items ?? [];
+  // A host’s results are all for their room, whose city is its own.
+  const city = (host && visible[0]?.city) || profile?.city;
   const exclusions = load.value?.exclusions;
   const [feedback, setFeedback] = useState("");
   const clearFilters = () => {
@@ -129,6 +137,7 @@ export function Discovery({ saved = false }: { saved?: boolean }) {
           onRefresh={() => void load.refresh()}
         />
       }
+      footer={!!action.error && <Notice error body={action.error} />}
     >
       {saved ? (
         <Header back title="Saved results" />
@@ -136,7 +145,8 @@ export function Discovery({ saved = false }: { saved?: boolean }) {
         <>
           <View style={styles.row}>
             <Copy kind="label" style={{ color: "#476244" }}>
-              ⌖ Pune, India{isDemo ? "  ·  Demo" : ""}
+              ⌖ {city}, India
+              {isDemo ? "  ·  Demo" : ""}
             </Copy>
             <View style={{ flexDirection: "row", gap: 8 }}>
               <IconButton
@@ -167,19 +177,23 @@ export function Discovery({ saved = false }: { saved?: boolean }) {
           <Copy kind="small">
             These filters narrow the rooms that fit your housing profile.
           </Copy>
-          <Copy kind="label">Neighbourhoods</Copy>
-          <Choices
-            values={localities}
-            current={places}
-            onSelect={(place) => {
-              setOffset(0);
-              select(
-                places.includes(place)
-                  ? places.filter((x) => x !== place)
-                  : [...places, place],
-              );
-            }}
-          />
+          {areas && areas.length > 1 && (
+            <>
+              <Copy kind="label">Your areas</Copy>
+              <Choices
+                values={areas}
+                current={places}
+                onSelect={(place) => {
+                  setOffset(0);
+                  select(
+                    places.includes(place)
+                      ? places.filter((x) => x !== place)
+                      : [...places, place],
+                  );
+                }}
+              />
+            </>
+          )}
           <Copy kind="label">Room type</Copy>
           <Choices
             values={["Any", "Private", "Shared"]}
@@ -199,9 +213,9 @@ export function Discovery({ saved = false }: { saved?: boolean }) {
           )}
         </Card>
       )}
-      {!!(action.error || load.error) && (
+      {!!load.error && (
         <>
-          <Notice error body={action.error || load.error} />
+          <Notice error body={load.error} />
           <Button
             title="Refresh results"
             tone="outline"
@@ -374,7 +388,8 @@ export function Discovery({ saved = false }: { saved?: boolean }) {
               <Copy kind="label">{money(item.rent)}</Copy>
             </View>
             <Copy kind="small">
-              {item.locality} ·{" "}
+              {item.locality}
+              {item.city === profile?.city ? "" : ", " + item.city} ·{" "}
               {item.room === "private" ? "Private room" : "Shared room"} ·{" "}
               {startDay(
                 item.available,

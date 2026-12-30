@@ -8,21 +8,15 @@ export type Answer = {
   share: boolean;
 };
 export type Answers = Record<string, Answer>;
-export const localities = [
-  "Baner",
-  "Aundh",
-  "Wakad",
-  "Hinjawadi",
-  "Kothrud",
-  "Viman Nagar",
-  "Kharadi",
-  "Koregaon Park",
-];
+/** A city people can choose, with the areas listed for it. */
+export type City = { name: string; areas: string[] };
 export const furnishing = ["Any", "Furnished", "Semi-furnished", "Unfurnished"];
 export type Profile = {
   id: string;
   name: string;
   role: Role;
+  /** Blank until chosen during setup. */
+  city: string;
   localities: string[];
   budget: number;
   deposit: number;
@@ -45,6 +39,7 @@ export type Listing = {
   id: string;
   owner: string;
   title: string;
+  city: string;
   locality: string;
   rent: number;
   deposit: number;
@@ -78,6 +73,7 @@ export type Candidate = {
   id: string;
   person: string;
   name: string;
+  city: string;
   locality: string;
   about: string;
   rent: number;
@@ -123,7 +119,7 @@ export type Message = {
   at: string;
   cursor?: string;
 };
-// Flatly serves Pune, so "today" is the date in India (UTC+5:30, no DST).
+// Flatly serves India, so "today" is the date in India (UTC+5:30, no DST).
 const indiaOffset = 5.5 * 3_600_000;
 export const day = (offset = 0) =>
   new Date(Date.now() + indiaOffset + offset * 86_400_000)
@@ -150,6 +146,7 @@ export const newProfile = (id = ""): Profile => ({
   id,
   name: "",
   role: "seeker",
+  city: "",
   localities: [],
   budget: 20000,
   deposit: 80000,
@@ -166,11 +163,12 @@ export const newProfile = (id = ""): Profile => ({
   complete: false,
   visible: true,
 });
-export const newListing = (owner: string): Listing => ({
+export const newListing = (owner: string, city = ""): Listing => ({
   id: "",
   owner,
   title: "",
-  locality: "Baner",
+  city,
+  locality: "",
   rent: 15000,
   deposit: 40000,
   room: "private",

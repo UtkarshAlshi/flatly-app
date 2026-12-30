@@ -9,7 +9,6 @@ import {
   day,
   furnishing,
   isDay,
-  localities,
   type Answer,
   type Profile,
 } from "../domain/model";
@@ -19,6 +18,7 @@ import {
   questions,
   type Question,
 } from "../domain/questions";
+import { LocationFields, useCities } from "./location";
 import {
   Button,
   Card,
@@ -188,7 +188,7 @@ const subtitles = [
   undefined,
   undefined,
   undefined,
-  "Choose your usual habit for each topic. Use the lock icon to change sharing for one topic.",
+  "Choose your usual habit for each topic. Tap the lock or eye to change sharing for one topic.",
   "Optional. A match estimate needs expectations on at least four topics from both of you.",
 ];
 export function ProfileForm({
@@ -201,6 +201,7 @@ export function ProfileForm({
   const router = useRouter();
   const { save } = useSession();
   const [value, set] = useState(initial);
+  const location = useCities(value.city);
   const [step, go] = useState(() => {
     if (mode !== "onboarding" || !initial.adult || !initial.name.trim())
       return 0;
@@ -214,6 +215,9 @@ export function ProfileForm({
   const [validation, setValidation] = useState("");
   const action = useAction();
   const onboarding = mode === "onboarding";
+  // The goal decides which screens a person gets, so setup never assumes it.
+  // The first step cannot be saved without confirming age.
+  const [goalChosen, setGoalChosen] = useState(!onboarding || initial.adult);
   // Setup asks everyone to choose. Nothing is shared before they do.
   const [shareChosen, setShareChosen] = useState(
     () =>
@@ -231,6 +235,15 @@ export function ProfileForm({
         : mainAnswers.some((a) => a.share)
           ? ""
           : "Keep private";
+  // Only topics that are shared and have an expectation count for estimates.
+  const expectations = mainAnswers.filter(
+    (a) => a.share && a.wants !== "Any",
+  ).length;
+  const estimateHint =
+    onboarding &&
+    step === 4 &&
+    expectations < 4 &&
+    mainAnswers.filter((a) => a.share).length >= 4;
   const previous = useCallback(() => {
     Keyboard.dismiss();
     go((current) => Math.max(0, current - 1));
@@ -283,8 +296,11 @@ export function ProfileForm({
   function validate(index: number) {
     if (index === 0 && (!value.adult || !value.name.trim()))
       return "Enter a display name and confirm you’re 18 or over.";
+    if (index === 0 && !goalChosen)
+      return "Choose whether you’re looking for a room or have one.";
     if (index === 1) {
-      if (!value.localities.length) return "Choose at least one locality.";
+      if (!location.city) return "Choose your city.";
+      if (!value.localities.length) return "Choose at least one area.";
       if (value.budget < 1000 || value.budget > 1000000)
         return "Enter a monthly budget between ₹1,000 and ₹10,00,000.";
       if (value.deposit > 5000000)
@@ -346,6 +362,7 @@ export function ProfileForm({
       await save({
         ...value,
         name: value.name.trim(),
+        city: location.city,
         answers,
         complete: finishing ? true : initial.complete,
       });
@@ -371,6 +388,11 @@ export function ProfileForm({
               style={{ color: c.danger }}
             >
               {footerError}
+            </Copy>
+          )}
+          {estimateHint && (
+            <Copy kind="small">
+              {`Expectations set: ${expectations} of the 4 needed for match estimates. You can add them later in Living preferences.`}
             </Copy>
           )}
           <Button
@@ -433,7 +455,7 @@ export function ProfileForm({
           onboarding
             ? subtitles[step]
             : preference
-              ? "Choose which answers may be shown in a comparison. Private answers still inform matching."
+              ? "Choose which answers others can see. We never show private answers, but your non-negotiables still decide who you can connect with."
               : undefined
         }
       />
@@ -454,13 +476,16 @@ export function ProfileForm({
               <Choices
                 values={["I’m looking for a room", "I have a room"]}
                 current={
-                  value.role === "seeker"
-                    ? "I’m looking for a room"
-                    : "I have a room"
+                  !goalChosen
+                    ? ""
+                    : value.role === "seeker"
+                      ? "I’m looking for a room"
+                      : "I have a room"
                 }
-                onSelect={(option) =>
-                  patch("role", option === "I have a room" ? "host" : "seeker")
-                }
+                onSelect={(option) => {
+                  setGoalChosen(true);
+                  patch("role", option === "I have a room" ? "host" : "seeker");
+                }}
               />
             </>
           ) : (
@@ -516,21 +541,21 @@ export function ProfileForm({
       {(housing || (onboarding && step === 1)) && (
         <>
           {housing && <Copy kind="sub">Location and budget</Copy>}
-          <Copy kind="label">
-            {onboarding
-              ? "Pune localities (choose at least one)"
-              : "Pune localities"}
-          </Copy>
           {isDemo && value.role === "seeker" && (
             <Notice
               body={`Demo rooms are in ${demoRoomAreas.join(" and ")}.`}
             />
           )}
-          <Choices
-            values={localities}
-            current={value.localities}
-            onSelect={(option) =>
-              patch("localities", toggle(value.localities, option))
+          <LocationFields
+            source={location}
+            selected={value.localities}
+            hint={onboarding ? " (choose at least one)" : ""}
+            onCity={(city) => {
+              set((p) => ({ ...p, city, localities: [] }));
+              setValidation("");
+            }}
+            onArea={(area) =>
+              patch("localities", toggle(value.localities, area))
             }
           />
           {isDemo && value.role === "seeker" && (

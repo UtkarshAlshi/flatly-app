@@ -37,6 +37,7 @@ test("room seeker can save, connect, chat, report and block", async () => {
     name: "Test seeker",
     adult: true,
     complete: true,
+    city: "Pune",
     localities: ["Baner", "Aundh"],
     answers,
   });
@@ -73,13 +74,15 @@ test("host can publish, accept a request, edit and pause their room", async () =
     name: "Test host",
     adult: true,
     complete: true,
+    city: "Pune",
     localities: ["Baner"],
     answers,
   };
   await demo.saveProfile(profile);
   assert.deepEqual(await demo.candidates("discover"), []);
   await demo.saveListing({
-    ...newListing(profile.id),
+    ...newListing(profile.id, "Pune"),
+    locality: "Baner",
     title: "Demo room",
     status: "active",
   });
@@ -108,6 +111,7 @@ test("an ordinary seeker profile finds both fictional rooms after reload", async
     adult: true,
     complete: true,
     name: "Room seeker",
+    city: "Pune",
     localities: ["Baner", "Aundh"],
     answers,
   });
@@ -132,6 +136,7 @@ test("demo search distinguishes housing requirements, active filters and private
     adult: true,
     complete: true,
     name: "Room seeker",
+    city: "Pune",
     localities: ["Baner", "Aundh"],
     answers,
   };
@@ -178,6 +183,7 @@ test("restoring passes preserves matches, messages, saved rooms and blocks", asy
     adult: true,
     complete: true,
     name: "Room seeker",
+    city: "Pune",
     localities: ["Baner", "Aundh"],
     answers,
   };
@@ -214,4 +220,20 @@ test("unavailable demo inventory is distinct from exclusions", async () => {
   assert.equal(result.available, 0);
   assert.deepEqual(result.items, []);
   assert.ok(Object.values(result.exclusions).every((count) => count === 0));
+});
+
+test("a demo saved before cities existed still finds its rooms", async () => {
+  const { demo, storage, answers } = fixture();
+  await demo.saveProfile({
+    ...(await demo.profile()),
+    city: "Pune",
+    localities: ["Baner", "Aundh"],
+    answers,
+  });
+  const saved = JSON.parse((await storage.getItem("flatly-demo-v1"))!);
+  delete saved.profile.city;
+  await storage.setItem("flatly-demo-v1", JSON.stringify(saved));
+  const reopened = createDemo(storage);
+  assert.equal((await reopened.profile()).city, "Pune");
+  assert.equal((await reopened.candidates("discover")).length, 2);
 });
