@@ -5,6 +5,7 @@ import { useSession } from "../src/data/session";
 import { images } from "../src/data/visuals";
 import { AccountGate } from "../src/features/policies";
 import { Button, Copy, Icon, Notice, Page, c, styles } from "../src/ui/kit";
+import { wordmark } from "../src/ui/typography";
 export default function Welcome() {
   const { width } = useWindowDimensions();
   const router = useRouter();
@@ -22,7 +23,7 @@ export default function Welcome() {
           >
             <Icon name="home" size={20} />
           </View>
-          <Copy kind="sub" style={{ fontSize: 25, letterSpacing: -1.1 }}>
+          <Copy kind="sub" style={wordmark}>
             flatly.
           </Copy>
         </View>
