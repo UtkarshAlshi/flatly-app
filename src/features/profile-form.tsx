@@ -188,7 +188,7 @@ const subtitles = [
   undefined,
   undefined,
   undefined,
-  "Choose your usual habit for each topic. Use the lock icon to change sharing for one topic.",
+  "Choose your usual habit for each topic. Tap the lock or eye to change sharing for one topic.",
   "Optional. A match estimate needs expectations on at least four topics from both of you.",
 ];
 export function ProfileForm({
@@ -234,6 +234,15 @@ export function ProfileForm({
         : mainAnswers.some((a) => a.share)
           ? ""
           : "Keep private";
+  // Only topics that are shared and have an expectation count for estimates.
+  const expectations = mainAnswers.filter(
+    (a) => a.share && a.wants !== "Any",
+  ).length;
+  const estimateHint =
+    onboarding &&
+    step === 4 &&
+    expectations < 4 &&
+    mainAnswers.filter((a) => a.share).length >= 4;
   const previous = useCallback(() => {
     Keyboard.dismiss();
     go((current) => Math.max(0, current - 1));
@@ -376,6 +385,11 @@ export function ProfileForm({
               style={{ color: c.danger }}
             >
               {footerError}
+            </Copy>
+          )}
+          {estimateHint && (
+            <Copy kind="small">
+              {`Expectations set: ${expectations} of the 4 needed for match estimates. You can add them later in Living preferences.`}
             </Copy>
           )}
           <Button
