@@ -18,7 +18,7 @@ export default function Welcome() {
     return <Redirect href={profile.complete ? "/discover" : "/onboarding"} />;
   return (
     <Page compact>
-      <View style={[styles.row, { paddingTop: 5 }]}>
+      <View style={[styles.row, { paddingTop: 5, flexWrap: "wrap" }]}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
           <View
             style={{ backgroundColor: c.lime, padding: 9, borderRadius: 12 }}

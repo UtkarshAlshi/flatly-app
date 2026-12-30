@@ -144,7 +144,7 @@ export function Discovery({ saved = false }: { saved?: boolean }) {
       ) : (
         <>
           <View style={styles.row}>
-            <Copy kind="label" style={{ color: "#476244" }}>
+            <Copy kind="label" style={{ color: "#476244", flexShrink: 1 }}>
               ⌖ {city}, India
               {isDemo ? "  ·  Demo" : ""}
             </Copy>
@@ -448,7 +448,7 @@ export function Discovery({ saved = false }: { saved?: boolean }) {
         </Card>
       ))}
       {(offset > 0 || visible.length >= 20) && (
-        <View style={styles.row}>
+        <View style={[styles.row, { flexWrap: "wrap" }]}>
           {offset > 0 && (
             <Button
               title="Previous page"
