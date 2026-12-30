@@ -13,6 +13,7 @@ export function fixtureProfile(
     budget,
     adult: true,
     complete: true,
+    city: "Pune",
     localities: ["Baner"],
     answers: Object.fromEntries(
       essentials.map((q) => [

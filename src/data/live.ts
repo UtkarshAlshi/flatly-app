@@ -11,6 +11,7 @@ import {
   newProfile,
   type AccountStatus,
   type Candidate,
+  type City,
   type Interest,
   type Listing,
   type Message,
@@ -241,6 +242,7 @@ export function photoUploadMessage(error: unknown): string {
 }
 export const live = {
   account: () => rpc<AccountStatus>("account_status"),
+  cities: () => rpc<City[]>("cities"),
   policies: () => rpc<Policies | null>("current_policies"),
   async acceptPolicies(version: string) {
     await rpc("accept_policies", { version });

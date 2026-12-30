@@ -12,6 +12,7 @@ const publicRpcMessages = new Set([
   "Message limit reached. Try again in a minute.",
   "Daily report limit reached",
   "Check your housing details and confirm you are 18 or over",
+  "Flatly isn’t open in that city yet",
   "Finish a host profile to publish a room",
   "Check your room details and photos",
   "Accept the current terms to continue",
