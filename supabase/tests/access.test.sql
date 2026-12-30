@@ -715,6 +715,82 @@ begin
   reset role;
 end $$;
 
+-- Visits and the weekly report. Every account above counts as a test account.
+do $$
+declare
+  s constant uuid:='11111111-0000-4000-a000-000000000011';
+  h constant uuid:='22222222-0000-4000-a000-000000000012';
+  x constant uuid:='33333333-0000-4000-a000-000000000013';
+  today date:=(now() at time zone 'Asia/Kolkata')::date;
+  request uuid; report flatly.weekly_reports;
+begin
+  delete from flatly.visits;
+  insert into flatly.test_accounts select id from auth.users;
+  insert into auth.users(id,email) values(s,'visit-s@example.invalid'),(h,'visit-h@example.invalid'),(x,'visit-x@example.invalid');
+
+  set local role authenticated;
+  perform pg_temp.denied('select * from flatly.visits');
+  perform pg_temp.denied('select * from flatly.test_accounts');
+  perform pg_temp.denied('select * from flatly.weekly_reports');
+  perform pg_temp.denied('select public.save_weekly_report()');
+  perform set_config('request.jwt.claim.sub',s::text,true);
+  perform public.account_status();
+  reset role;
+  perform pg_temp.require(not exists(select from flatly.visits),'no visit is recorded before the policies are accepted');
+  set local role authenticated;
+  perform public.accept_policies('1');
+  perform public.account_status();
+  perform public.account_status();
+  reset role;
+  perform pg_temp.require((select count(*)=1 and bool_and(v.account=s and v.day=today) from flatly.visits v),'one visit a day is recorded');
+  insert into flatly.policy_acceptances(account,version) values(h,'1'),(x,'1');
+  insert into flatly.account_flags(id,status) values(x,'suspended');
+  set local role authenticated;
+  perform set_config('request.jwt.claim.sub',x::text,true);
+  perform pg_temp.require(public.account_status()->>'status'='suspended','a suspended account still reads its status');
+  reset role;
+  perform pg_temp.require((select count(*)=1 from flatly.visits),'a suspended account is not counted');
+  delete from flatly.account_flags where id=x;
+
+  -- s came back a week after joining, h has not, and x joined too recently.
+  delete from flatly.visits;
+  insert into flatly.visits(account,day) values(s,today-10),(s,today-3),(s,today-2),(s,today),(h,today-8),(x,today-7),(x,today);
+  insert into flatly.profiles(id,value) values(s,pg_temp.fixture('Seeker','seeker')),(h,pg_temp.fixture('Host','host')),
+    (x,pg_temp.fixture('Unfinished','seeker')||'{"complete":false}');
+  insert into flatly.listings(owner,value) values(h,jsonb_build_object('status','active','expires',current_date));
+  insert into flatly.interests(sender,recipient,listing,status) select s,h,id,'accepted' from flatly.listings where owner=h returning id into request;
+  insert into flatly.interests(sender,recipient,listing) select x,h,id from flatly.listings where owner=h;
+  insert into flatly.messages(interest,sender,body) values(request,s,'Hi');
+
+  set local role service_role;
+  select w.* into report from public.save_weekly_report() w where w.day=today;
+  reset role;
+  perform pg_temp.require((report.signed_up,report.seekers_set_up,report.hosts_set_up)=(3,1,1),'people are counted without test accounts');
+  perform pg_temp.require((report.rooms_listed,report.rooms_open,report.rooms_marked_filled)=(1,1,0),'rooms are counted');
+  perform pg_temp.require((report.requests,report.connections,report.two_way_chats,report.messages)=(2,1,0,1),'a chat needs two writers');
+  perform pg_temp.require((report.weekly_users,report.daily_users)=(2,0.4),'users cover seven full days, without today');
+  perform pg_temp.require((report.could_return,report.returned)=(2,1),'returning needs a visit a week or more after the first');
+
+  insert into flatly.messages(interest,sender,body) values(request,h,'Hello');
+  update flatly.listings set value=value||jsonb_build_object('expires',current_date-1) where owner=h;
+  insert into flatly.test_accounts values(x);
+  insert into flatly.weekly_reports select today-7,r.signed_up,r.seekers_set_up,r.hosts_set_up,r.rooms_listed,r.rooms_open,
+    r.rooms_marked_filled,r.requests,r.connections,r.two_way_chats,r.messages,r.weekly_users,r.daily_users,r.could_return,r.returned
+    from flatly.weekly_reports r;
+  set local role service_role;
+  perform pg_temp.require((select array_agg(w.day)=array[today-7,today] from public.save_weekly_report() w),
+    'saving again replaces today and returns earlier weeks');
+  reset role;
+  select * into report from flatly.weekly_reports w where w.day=today;
+  perform pg_temp.require((report.signed_up,report.requests,report.two_way_chats,report.rooms_listed,report.rooms_open)=(2,1,1,1,0),
+    'a test account, an expired room and a two-way chat are counted correctly');
+
+  -- Removing the sign-in record removes the visits; the saved totals stay.
+  delete from auth.users where id=s;
+  perform pg_temp.require(not exists(select from flatly.visits v where v.account=s)
+    and exists(select from flatly.weekly_reports w where w.day=today-7 and w.signed_up=3),'visits go with the account');
+end $$;
+
 select pass('Flatly access, matching, consent, chat, moderation and deletion');
 select * from finish();
 rollback;
