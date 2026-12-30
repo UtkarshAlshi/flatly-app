@@ -18,11 +18,16 @@ import type { Interest } from "../../../src/domain/model";
 import { useAction, useLoad } from "../../../src/ui/remote";
 export default function Matches() {
   const router = useRouter();
+  const action = useAction();
+  const { reconnected } = action;
   const load = useLoad(
-    useCallback(() => api.interests(), []),
+    useCallback(async () => {
+      const next = await api.interests();
+      reconnected();
+      return next;
+    }, [reconnected]),
     8000,
   );
-  const action = useAction();
   const { profile } = useSession();
   // For the room's owner, the candidate is the person rather than a room.
   const ownRoom = (i: Interest) =>
@@ -36,6 +41,7 @@ export default function Matches() {
           onRefresh={() => void load.refresh()}
         />
       }
+      footer={!!action.error && <Notice error body={action.error} />}
     >
       <Header
         title="Your matches"
@@ -45,9 +51,9 @@ export default function Matches() {
             : "Interest requests and conversations in one place."
         }
       />
-      {!!(action.error || load.error) && (
+      {!!load.error && (
         <>
-          <Notice error body={action.error || load.error} />
+          <Notice error body={load.error} />
           <Button
             title="Refresh"
             tone="outline"
