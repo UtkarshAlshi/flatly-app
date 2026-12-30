@@ -11,7 +11,7 @@ import { createClient } from "@supabase/supabase-js";
 // Requires FLATLY_SUPABASE_URL and FLATLY_SUPABASE_ADMIN_KEY. Decisions also
 // require FLATLY_OPERATOR, which is stored with every decision. Reports
 // contain free text from users: handle the output under the restricted
-// retention policy in docs/OPERATIONS.md.
+// retention policy.
 
 export type ModerationCommand =
   | { kind: "queue" }

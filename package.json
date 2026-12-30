@@ -57,8 +57,7 @@
     "postinstall": "node scripts/patch-router-decoder.mjs",
     "test:db:isolated": "node scripts/test-database.mjs",
     "test:db:races": "node scripts/test-database-races.mjs",
-    "test:supabase:local": "tsx scripts/test-local-supabase.ts",
-    "test:supabase:hosted": "tsx scripts/test-hosted-supabase.ts"
+    "test:supabase:local": "tsx scripts/test-local-supabase.ts"
   },
   "private": true,
   "engines": {

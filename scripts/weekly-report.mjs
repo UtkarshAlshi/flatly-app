@@ -1,5 +1,5 @@
 // Saves this week's beta totals in the database and prints every saved week.
-// Totals only: no names, emails or messages. See docs/OPERATIONS.md.
+// Totals only: no names, emails or messages.
 import { appendFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { createClient } from "@supabase/supabase-js";
