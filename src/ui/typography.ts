@@ -1,8 +1,22 @@
+/**
+ * Plus Jakarta Sans needs 1.26 times its size per line. Android cuts the tails
+ * of letters such as y and p off the last line of anything tighter.
+ */
+export const fullLine = 1.26;
+
+// Only the welcome headline uses hero. It ends in "check.", which has no tail.
 const headingSizes = {
   hero: [30, 44, 1.1],
-  title: [26, 34, 1.15],
+  title: [26, 34, fullLine],
   sub: [18, 21, 1.28],
 } as const;
+
+/** The wordmark keeps one size on every screen. */
+export const wordmark = {
+  fontSize: 25,
+  lineHeight: Math.ceil(25 * fullLine),
+  letterSpacing: -1.1,
+};
 
 export type HeadingKind = keyof typeof headingSizes;
 

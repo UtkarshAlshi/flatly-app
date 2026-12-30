@@ -69,15 +69,22 @@ export function CandidatePhoto({
             position: "absolute",
             bottom: 12,
             left: 12,
-            borderRadius: 18,
-            backgroundColor: c.lime,
-            paddingHorizontal: 12,
-            paddingVertical: 6,
+            right: 12,
+            alignItems: "flex-start",
           }}
         >
-          <Copy kind="label">
-            {compatibilitySummary(item.fit, isDemo).estimate}
-          </Copy>
+          <View
+            style={{
+              borderRadius: 18,
+              backgroundColor: c.lime,
+              paddingHorizontal: 12,
+              paddingVertical: 6,
+            }}
+          >
+            <Copy kind="label">
+              {compatibilitySummary(item.fit, isDemo).estimate}
+            </Copy>
+          </View>
         </View>
       )}
     </View>
@@ -91,18 +98,16 @@ export function Discovery({ saved = false }: { saved?: boolean }) {
   const [room, setRoom] = useState("Any");
   const [offset, setOffset] = useState(0);
   const action = useAction();
+  const { reconnected } = action;
   const load = useLoad(
     useCallback(async () => {
       const view = saved ? "saved" : "discover";
       const roomType = room === "Any" ? undefined : room.toLowerCase();
-      return isDemo
-        ? demo.search(view, offset, places, roomType)
-        : {
-            items: await api.candidates(view, offset, places, roomType),
-            exclusions: undefined,
-            available: undefined,
-          };
-    }, [saved, offset, places, room]),
+      if (isDemo) return demo.search(view, offset, places, roomType);
+      const items = await api.candidates(view, offset, places, roomType);
+      reconnected();
+      return { items, exclusions: undefined, available: undefined };
+    }, [saved, offset, places, room, reconnected]),
   );
   const host = profile?.role === "host";
   const visible = load.value?.items ?? [];
@@ -129,6 +134,7 @@ export function Discovery({ saved = false }: { saved?: boolean }) {
           onRefresh={() => void load.refresh()}
         />
       }
+      footer={!!action.error && <Notice error body={action.error} />}
     >
       {saved ? (
         <Header back title="Saved results" />
@@ -199,9 +205,9 @@ export function Discovery({ saved = false }: { saved?: boolean }) {
           )}
         </Card>
       )}
-      {!!(action.error || load.error) && (
+      {!!load.error && (
         <>
-          <Notice error body={action.error || load.error} />
+          <Notice error body={load.error} />
           <Button
             title="Refresh results"
             tone="outline"

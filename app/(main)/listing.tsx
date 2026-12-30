@@ -143,7 +143,7 @@ function Editor({ initial }: { initial: Listing }) {
     });
   };
   return (
-    <Page>
+    <Page footer={!!action.error && <Notice error body={action.error} />}>
       <Header
         back
         title={initial.id ? "Manage your room" : "List your room"}
@@ -158,6 +158,42 @@ function Editor({ initial }: { initial: Listing }) {
         value={value.title}
         maxLength={70}
         onChangeText={(text) => patch("title", text)}
+      />
+      <Copy kind="sub">Photos</Copy>
+      {!!photoNotice && <Notice error body={photoNotice} />}
+      {value.photos.map((path, index) => (
+        <View key={path} style={{ gap: 6 }}>
+          {!!(photoPreviewUri(path, preview, isDemo) || images[path]) && (
+            <Image
+              accessibilityLabel={"Room photo " + (index + 1)}
+              source={
+                images[path] ?? {
+                  uri: photoPreviewUri(path, preview, isDemo),
+                }
+              }
+              style={{ height: 120, borderRadius: 16 }}
+            />
+          )}
+          <Button
+            title={"Replace photo " + (index + 1)}
+            tone="outline"
+            disabled={action.busy}
+            onPress={() => void pick(path)}
+          />
+          <Button
+            title={"Remove photo " + (index + 1)}
+            tone="outline"
+            disabled={action.busy}
+            onPress={() => remove(path)}
+          />
+        </View>
+      ))}
+      <Button
+        title="Add a photo"
+        icon="image"
+        tone="outline"
+        disabled={action.busy || value.photos.length >= 4}
+        onPress={() => void pick()}
       />
       <Copy kind="label">Locality</Copy>
       <Choices
@@ -221,43 +257,6 @@ function Editor({ initial }: { initial: Listing }) {
         multiline
         onChangeText={(text) => patch("rules", text)}
       />
-      <Copy kind="sub">Photos</Copy>
-      {!!photoNotice && <Notice error body={photoNotice} />}
-      {value.photos.map((path, index) => (
-        <View key={path} style={{ gap: 6 }}>
-          {!!(photoPreviewUri(path, preview, isDemo) || images[path]) && (
-            <Image
-              accessibilityLabel={"Room photo " + (index + 1)}
-              source={
-                images[path] ?? {
-                  uri: photoPreviewUri(path, preview, isDemo),
-                }
-              }
-              style={{ height: 120, borderRadius: 16 }}
-            />
-          )}
-          <Button
-            title={"Replace photo " + (index + 1)}
-            tone="outline"
-            disabled={action.busy}
-            onPress={() => void pick(path)}
-          />
-          <Button
-            title={"Remove photo " + (index + 1)}
-            tone="outline"
-            disabled={action.busy}
-            onPress={() => remove(path)}
-          />
-        </View>
-      ))}
-      <Button
-        title="Add a photo"
-        icon="image"
-        tone="outline"
-        disabled={action.busy || value.photos.length >= 4}
-        onPress={() => void pick()}
-      />
-      {!!action.error && <Notice error body={action.error} />}
       <Button
         title="Publish room"
         tone="lime"
