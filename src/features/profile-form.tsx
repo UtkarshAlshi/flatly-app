@@ -214,6 +214,9 @@ export function ProfileForm({
   const [validation, setValidation] = useState("");
   const action = useAction();
   const onboarding = mode === "onboarding";
+  // The goal decides which screens a person gets, so setup never assumes it.
+  // The first step cannot be saved without confirming age.
+  const [goalChosen, setGoalChosen] = useState(!onboarding || initial.adult);
   // Setup asks everyone to choose. Nothing is shared before they do.
   const [shareChosen, setShareChosen] = useState(
     () =>
@@ -283,6 +286,8 @@ export function ProfileForm({
   function validate(index: number) {
     if (index === 0 && (!value.adult || !value.name.trim()))
       return "Enter a display name and confirm you’re 18 or over.";
+    if (index === 0 && !goalChosen)
+      return "Choose whether you’re looking for a room or have one.";
     if (index === 1) {
       if (!value.localities.length) return "Choose at least one locality.";
       if (value.budget < 1000 || value.budget > 1000000)
@@ -454,13 +459,16 @@ export function ProfileForm({
               <Choices
                 values={["I’m looking for a room", "I have a room"]}
                 current={
-                  value.role === "seeker"
-                    ? "I’m looking for a room"
-                    : "I have a room"
+                  !goalChosen
+                    ? ""
+                    : value.role === "seeker"
+                      ? "I’m looking for a room"
+                      : "I have a room"
                 }
-                onSelect={(option) =>
-                  patch("role", option === "I have a room" ? "host" : "seeker")
-                }
+                onSelect={(option) => {
+                  setGoalChosen(true);
+                  patch("role", option === "I have a room" ? "host" : "seeker");
+                }}
               />
             </>
           ) : (
