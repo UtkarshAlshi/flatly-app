@@ -17,6 +17,7 @@ import {
   type Message,
   type Profile,
 } from "../src/domain/model";
+import { assertSamePhoto } from "./same-photo";
 import { fixtureProfile } from "./staging-fixtures";
 
 const url = process.env.FLATLY_SUPABASE_URL ?? "http://127.0.0.1:54321";
@@ -203,7 +204,7 @@ async function runVerification() {
   assert.ok(downloaded.ok, "seeker photo download");
   assert.equal(downloaded.headers.get("content-type"), "image/jpeg");
   assert.match(downloaded.headers.get("cache-control") ?? "", /no-store/);
-  assert.ok((await downloaded.arrayBuffer()).byteLength > 0);
+  assertSamePhoto(new Uint8Array(await downloaded.arrayBuffer()), image);
   // Nobody can fetch a photo directly, so no stored copy can outlive a block.
   for (const { client } of [seeker, host, unrelated])
     assert.ok(!(await getPhoto(client, true)).ok, "direct photo download");
