@@ -12,7 +12,10 @@ function housingConflicts(viewer: Profile, other: Profile, listing: Listing) {
     listing.expires < day()
   )
     conflicts.push("Room is unavailable");
-  if (!seeker.localities.includes(listing.locality))
+  if (
+    seeker.city !== listing.city ||
+    !seeker.localities.includes(listing.locality)
+  )
     conflicts.push("Locality is outside the search area");
   if (listing.rent > seeker.budget) conflicts.push("Rent is over budget");
   if (listing.deposit > seeker.deposit)

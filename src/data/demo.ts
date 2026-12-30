@@ -8,6 +8,7 @@ import {
   type AccountStatus,
   type Answers,
   type Candidate,
+  type City,
   type Interest,
   type Listing,
   type Message,
@@ -42,9 +43,24 @@ const preset: Answers = Object.fromEntries(
     },
   ]),
 );
+/** Every fictional room and person is in Pune. */
+const pune: City = {
+  name: "Pune",
+  areas: [
+    "Baner",
+    "Aundh",
+    "Wakad",
+    "Hinjawadi",
+    "Kothrud",
+    "Viman Nagar",
+    "Kharadi",
+    "Koregaon Park",
+  ],
+};
 const fixtures: Profile[] = [
   {
     ...newProfile("tara"),
+    city: pune.name,
     name: "Tara",
     role: "host",
     about:
@@ -53,6 +69,7 @@ const fixtures: Profile[] = [
   },
   {
     ...newProfile("kabir"),
+    city: pune.name,
     name: "Kabir",
     role: "host",
     about:
@@ -69,6 +86,7 @@ const fixtures: Profile[] = [
   },
   {
     ...newProfile("mira"),
+    city: pune.name,
     name: "Mira",
     localities: ["Baner", "Aundh", "Wakad", "Kothrud"],
     about: "Hybrid work, weekend hikes and always up for a shared grocery run.",
@@ -76,6 +94,7 @@ const fixtures: Profile[] = [
   },
   {
     ...newProfile("rohan"),
+    city: pune.name,
     name: "Rohan",
     localities: ["Baner", "Aundh", "Wakad", "Kothrud"],
     about:
@@ -94,7 +113,7 @@ const fixtures: Profile[] = [
 export const demoRoomAreas = ["Baner", "Aundh"];
 const demoRooms = (): Listing[] => [
   {
-    ...newListing("tara"),
+    ...newListing("tara", pune.name),
     id: "baner-room",
     locality: demoRoomAreas[0],
     title: "A sunny room in Baner",
@@ -108,7 +127,7 @@ const demoRooms = (): Listing[] => [
     status: "active",
   },
   {
-    ...newListing("kabir"),
+    ...newListing("kabir", pune.name),
     id: "aundh-room",
     title: "A cosy corner in Aundh",
     locality: demoRoomAreas[1],
@@ -138,7 +157,12 @@ export function createDemo(
   let queue = Promise.resolve();
   async function read(): Promise<Stored> {
     const value = await storage.getItem(key);
-    return value ? (JSON.parse(value) as Stored) : initial();
+    if (!value) return initial();
+    const stored = JSON.parse(value) as Stored;
+    // Saved by a version that only knew Pune.
+    stored.profile.city ??= pune.name;
+    if (stored.listing) stored.listing.city ??= pune.name;
+    return stored;
   }
   function change<T>(work: (s: Stored) => T): Promise<T> {
     const next = queue.then(async () => {
@@ -178,6 +202,7 @@ export function createDemo(
           id,
           person: other.id,
           name: other.name,
+          city: listing.city,
           locality: listing.locality,
           about: other.about,
           rent: p.role === "host" ? other.budget : listing.rent,
@@ -242,6 +267,9 @@ export function createDemo(
     },
     async account(): Promise<AccountStatus> {
       return { status: "active", policies: null, accepted: true };
+    },
+    async cities(): Promise<City[]> {
+      return [pune];
     },
     async policies(): Promise<Policies | null> {
       return null;

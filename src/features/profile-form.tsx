@@ -9,7 +9,6 @@ import {
   day,
   furnishing,
   isDay,
-  localities,
   type Answer,
   type Profile,
 } from "../domain/model";
@@ -19,6 +18,7 @@ import {
   questions,
   type Question,
 } from "../domain/questions";
+import { LocationFields, useCities } from "./location";
 import {
   Button,
   Card,
@@ -201,6 +201,7 @@ export function ProfileForm({
   const router = useRouter();
   const { save } = useSession();
   const [value, set] = useState(initial);
+  const location = useCities(value.city);
   const [step, go] = useState(() => {
     if (mode !== "onboarding" || !initial.adult || !initial.name.trim())
       return 0;
@@ -298,7 +299,8 @@ export function ProfileForm({
     if (index === 0 && !goalChosen)
       return "Choose whether you’re looking for a room or have one.";
     if (index === 1) {
-      if (!value.localities.length) return "Choose at least one locality.";
+      if (!location.city) return "Choose your city.";
+      if (!value.localities.length) return "Choose at least one area.";
       if (value.budget < 1000 || value.budget > 1000000)
         return "Enter a monthly budget between ₹1,000 and ₹10,00,000.";
       if (value.deposit > 5000000)
@@ -360,6 +362,7 @@ export function ProfileForm({
       await save({
         ...value,
         name: value.name.trim(),
+        city: location.city,
         answers,
         complete: finishing ? true : initial.complete,
       });
@@ -538,21 +541,21 @@ export function ProfileForm({
       {(housing || (onboarding && step === 1)) && (
         <>
           {housing && <Copy kind="sub">Location and budget</Copy>}
-          <Copy kind="label">
-            {onboarding
-              ? "Pune localities (choose at least one)"
-              : "Pune localities"}
-          </Copy>
           {isDemo && value.role === "seeker" && (
             <Notice
               body={`Demo rooms are in ${demoRoomAreas.join(" and ")}.`}
             />
           )}
-          <Choices
-            values={localities}
-            current={value.localities}
-            onSelect={(option) =>
-              patch("localities", toggle(value.localities, option))
+          <LocationFields
+            source={location}
+            selected={value.localities}
+            hint={onboarding ? " (choose at least one)" : ""}
+            onCity={(city) => {
+              set((p) => ({ ...p, city, localities: [] }));
+              setValidation("");
+            }}
+            onArea={(area) =>
+              patch("localities", toggle(value.localities, area))
             }
           />
           {isDemo && value.role === "seeker" && (

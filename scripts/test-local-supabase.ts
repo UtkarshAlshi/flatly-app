@@ -134,7 +134,8 @@ async function runVerification() {
   );
   await rpc(host.client, "save_listing", {
     value: {
-      ...newListing(host.id),
+      ...newListing(host.id, "Pune"),
+      locality: "Baner",
       title: "QA room",
       status: "active",
       available: day(),

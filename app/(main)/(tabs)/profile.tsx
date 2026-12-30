@@ -40,7 +40,8 @@ export default function Profile() {
           {profile.role === "host"
             ? "Looking for a flatmate"
             : "Looking for a room"}{" "}
-          · Pune{isDemo ? " · Demo" : ""}
+          · {profile.city}
+          {isDemo ? " · Demo" : ""}
         </Copy>
         {!!profile.about && <Copy>{profile.about}</Copy>}
         {profile.role === "seeker" && (
