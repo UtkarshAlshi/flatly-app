@@ -3,7 +3,7 @@
     "name": "Flatly",
     "slug": "flatly",
     "scheme": "flatly",
-    "version": "0.1.6",
+    "version": "0.1.7",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "plugins": [
@@ -20,12 +20,12 @@
     ],
     "ios": {
       "bundleIdentifier": "app.flatly.mobile",
-      "buildNumber": "7",
+      "buildNumber": "8",
       "supportsTablet": false
     },
     "android": {
       "package": "app.flatly.mobile",
-      "versionCode": 7,
+      "versionCode": 8,
       "blockedPermissions": [
         "android.permission.SYSTEM_ALERT_WINDOW",
         "android.permission.READ_EXTERNAL_STORAGE",
