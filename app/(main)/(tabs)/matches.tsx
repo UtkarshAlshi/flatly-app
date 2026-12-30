@@ -78,8 +78,10 @@ export default function Matches() {
       )}
       {load.value?.map((i) => (
         <Card key={i.id}>
-          <View style={styles.row}>
-            <Copy kind="sub">{i.name}</Copy>
+          <View style={[styles.row, { flexWrap: "wrap" }]}>
+            <Copy kind="sub" style={{ maxWidth: "100%" }}>
+              {i.name}
+            </Copy>
             <Chip
               label={
                 i.status === "accepted"
