@@ -57,6 +57,16 @@ for (const [name, rows] of Object.entries(tables)) {
     ) then raise exception '${name} did not restore exactly'; end if; end $check$;`,
   );
 }
+// New rows must not reuse a restored number.
+steps.push(
+  `do $next$ declare c record; begin
+    for c in select attrelid::regclass as source, attname as name from pg_attribute
+      where attidentity<>'' and attrelid in (select oid from pg_class where relnamespace='flatly'::regnamespace and relkind='r')
+    loop
+      execute format('select setval(pg_get_serial_sequence(%L,%L),max(%I)) from %s having max(%I) is not null',c.source,c.name,c.name,c.source,c.name);
+    end loop;
+  end $next$;`,
+);
 steps.push("commit;");
 psql(steps.join("\n"));
 console.log(
