@@ -9,40 +9,40 @@ import { AccountGate, PolicyLinks } from "../src/features/policies";
 import { Button, Copy, Field, Header, Notice, Page } from "../src/ui/kit";
 import { useAction } from "../src/ui/remote";
 import { emailCode, typedText } from "../src/ui/typed-text";
-/** A field whose submit button reads the text it really shows. */
+/**
+ * A field that keeps its own text, because writing a value back while someone
+ * types can undo letters. Resetting shows a new, empty field.
+ */
 function useTypedField() {
-  const [value, setValue] = useState("");
-  const [text] = useState(() => typedText());
+  const [field, setField] = useState(() => ({ id: 0, text: typedText() }));
   const ref = useRef<TextInput>(null);
-  const set = (next: string) => {
-    text.changed(next);
-    setValue(next);
-  };
   return {
-    set,
-    read: () => text.read(ref.current),
+    id: field.id,
+    reset: () => setField(({ id }) => ({ id: id + 1, text: typedText() })),
+    read: () => field.text.read(ref.current),
     props: {
       ref,
-      value,
-      onChangeText: set,
-      onEndEditing: (event: { nativeEvent: { text: string } }) => {
-        text.ended(event.nativeEvent.text);
-        setValue(event.nativeEvent.text);
-      },
+      onChangeText: field.text.changed,
+      onEndEditing: (event: { nativeEvent: { text: string } }) =>
+        field.text.ended(event.nativeEvent.text),
     },
   };
 }
 export default function Auth() {
+  const { profile, gate } = useSession();
+  if (gate) return <AccountGate gate={gate} />;
+  if (profile)
+    return <Redirect href={profile.complete ? "/discover" : "/onboarding"} />;
+  return <SignIn />;
+}
+function SignIn() {
   const { intent } = useLocalSearchParams<{ intent: string }>();
   const [join, setJoin] = useState(intent !== "login");
   const email = useTypedField();
   const code = useTypedField();
   const [sent, setSent] = useState(false);
-  const { profile, gate, reload, error: sessionError } = useSession();
+  const { reload, error: sessionError } = useSession();
   const action = useAction();
-  if (gate) return <AccountGate gate={gate} />;
-  if (profile)
-    return <Redirect href={profile.complete ? "/discover" : "/onboarding"} />;
   const submit = (resend = false) =>
     action.run(async () => {
       if (isDemo) {
@@ -71,7 +71,7 @@ export default function Auth() {
       if (response.error) throw authFailure(response.error, verifying);
       if (verifying) await reload();
       else {
-        code.set("");
+        code.reset();
         setSent(true);
       }
     });
@@ -114,6 +114,7 @@ export default function Auth() {
       {sent && (
         <Field
           label="Email code"
+          key={code.id}
           {...code.props}
           keyboardType="number-pad"
           autoComplete="one-time-code"
@@ -157,7 +158,7 @@ export default function Auth() {
             tone="plain"
             onPress={() => {
               setSent(false);
-              code.set("");
+              code.reset();
             }}
           />
         </>
