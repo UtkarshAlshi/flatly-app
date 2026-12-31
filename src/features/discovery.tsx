@@ -98,7 +98,7 @@ export function Discovery({ saved = false }: { saved?: boolean }) {
     () => picked.filter((place) => areas?.includes(place)),
     [picked, areas],
   );
-  const { fontScale } = useWindowDimensions();
+  const largeText = useWindowDimensions().fontScale > 1.5;
   const [room, setRoom] = useState("Any");
   const [offset, setOffset] = useState(0);
   const action = useAction();
@@ -384,17 +384,9 @@ export function Discovery({ saved = false }: { saved?: boolean }) {
             <CandidatePhoto item={item} />
           </Pressable>
           <View style={{ padding: 16, gap: 10 }}>
-            <View style={[styles.row, { flexWrap: "wrap" }]}>
-              <Copy
-                kind="sub"
-                style={{
-                  flexGrow: 1,
-                  flexShrink: 1,
-                  // Below this width the price moves to its own line.
-                  flexBasis: 100 * fontScale,
-                  maxWidth: "100%",
-                }}
-              >
+            {/* The price goes below when large text leaves no room beside it. */}
+            <View style={largeText ? { gap: 4 } : styles.row}>
+              <Copy kind="sub" style={largeText ? undefined : { flex: 1 }}>
                 {item.listing?.title ?? item.name}
               </Copy>
               <Copy kind="label">{money(item.rent)}</Copy>
@@ -460,7 +452,7 @@ export function Discovery({ saved = false }: { saved?: boolean }) {
         </Card>
       ))}
       {(offset > 0 || visible.length >= 20) && (
-        <View style={[styles.row, { flexWrap: "wrap" }]}>
+        <View style={largeText ? { gap: 10 } : styles.row}>
           {offset > 0 && (
             <Button
               title="Previous page"
