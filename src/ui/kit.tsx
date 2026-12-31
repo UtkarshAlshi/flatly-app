@@ -41,11 +41,21 @@ export function Copy({
 }: TextProps & {
   kind?: HeadingKind | "body" | "small" | "label" | "inherit";
 }) {
+  const { fontScale } = useWindowDimensions();
+  // React Native can lay out unchanged text with its old size after the text
+  // size setting changes, which cuts it off. A new key measures it again.
   if (kind === "hero" || kind === "title" || kind === "sub") {
-    return <HeadingText {...props} kind={kind} style={style} />;
+    return <HeadingText key={fontScale} {...props} kind={kind} style={style} />;
   }
-  if (kind === "inherit") return <Text {...props} style={style} />;
-  return <Text {...props} style={[styles.copy, styles[kind], style]} />;
+  if (kind === "inherit")
+    return <Text key={fontScale} {...props} style={style} />;
+  return (
+    <Text
+      key={fontScale}
+      {...props}
+      style={[styles.copy, styles[kind], style]}
+    />
+  );
 }
 
 function HeadingText({
@@ -213,7 +223,10 @@ export function Choices({
     </View>
   );
 }
-export function Field({ label, ...props }: TextInputProps & { label: string }) {
+export function Field({
+  label,
+  ...props
+}: TextInputProps & { label: string; ref?: Ref<TextInput> }) {
   return (
     <View style={{ gap: 7 }}>
       <Copy kind="label">{label}</Copy>

@@ -6,6 +6,7 @@ import {
   Pressable,
   RefreshControl,
   View,
+  useWindowDimensions,
 } from "react-native";
 import { demo } from "../data/demo";
 import { isDemo } from "../data/live";
@@ -75,7 +76,8 @@ export function CandidatePhoto({
               paddingVertical: 6,
             }}
           >
-            <Copy kind="label">
+            {/* Larger text would not fit on the photo. */}
+            <Copy kind="label" maxFontSizeMultiplier={2}>
               {compatibilitySummary(item.fit, isDemo).estimate}
             </Copy>
           </View>
@@ -96,6 +98,7 @@ export function Discovery({ saved = false }: { saved?: boolean }) {
     () => picked.filter((place) => areas?.includes(place)),
     [picked, areas],
   );
+  const largeText = useWindowDimensions().fontScale > 1.5;
   const [room, setRoom] = useState("Any");
   const [offset, setOffset] = useState(0);
   const action = useAction();
@@ -144,7 +147,7 @@ export function Discovery({ saved = false }: { saved?: boolean }) {
       ) : (
         <>
           <View style={styles.row}>
-            <Copy kind="label" style={{ color: "#476244" }}>
+            <Copy kind="label" style={{ color: "#476244", flexShrink: 1 }}>
               ⌖ {city}, India
               {isDemo ? "  ·  Demo" : ""}
             </Copy>
@@ -381,8 +384,9 @@ export function Discovery({ saved = false }: { saved?: boolean }) {
             <CandidatePhoto item={item} />
           </Pressable>
           <View style={{ padding: 16, gap: 10 }}>
-            <View style={styles.row}>
-              <Copy kind="sub" style={{ flex: 1 }}>
+            {/* The price goes below when large text leaves no room beside it. */}
+            <View style={largeText ? { gap: 4 } : styles.row}>
+              <Copy kind="sub" style={largeText ? undefined : { flex: 1 }}>
                 {item.listing?.title ?? item.name}
               </Copy>
               <Copy kind="label">{money(item.rent)}</Copy>
@@ -448,7 +452,7 @@ export function Discovery({ saved = false }: { saved?: boolean }) {
         </Card>
       ))}
       {(offset > 0 || visible.length >= 20) && (
-        <View style={styles.row}>
+        <View style={largeText ? { gap: 10 } : styles.row}>
           {offset > 0 && (
             <Button
               title="Previous page"
