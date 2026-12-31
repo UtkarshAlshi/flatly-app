@@ -59,7 +59,7 @@ export default function Welcome() {
             backgroundColor: c.lime,
           }}
         >
-          <Copy kind="small" style={{ color: c.ink }}>
+          <Copy kind="small" maxFontSizeMultiplier={2} style={{ color: c.ink }}>
             Good flats. Better flatmates.
           </Copy>
         </View>
