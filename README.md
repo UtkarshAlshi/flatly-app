@@ -8,6 +8,11 @@ everyday living habits before they choose to connect.
 It is in internal testing and has no public release. The demo below runs on your
 own device with fictional people and needs no account or server.
 
+![Four demo screens: welcome, a room with its match estimate, shared answers compared, and a chat](docs/screens.jpg)
+
+These are demo screens. With real accounts, the app shows a broad match level
+instead of an exact percentage, so the number can't hint at private answers.
+
 ## What it does
 
 - Guided setup for room seekers and hosts
